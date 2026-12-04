@@ -20,6 +20,8 @@ mod tests {
     #[test]
     fn loads() {
         let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&super::LANGUAGE.into()).expect("ABI mismatch");
+        parser
+            .set_language(&super::LANGUAGE.into())
+            .expect("ABI mismatch");
     }
 }

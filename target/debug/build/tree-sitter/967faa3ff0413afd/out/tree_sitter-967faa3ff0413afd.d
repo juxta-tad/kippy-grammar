@@ -1,0 +1,13 @@
+/Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/967faa3ff0413afd/out/tree_sitter-967faa3ff0413afd.d: /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/lib.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/ffi.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/util.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./README.md /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./bindings.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/../src/parser.h /Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/2c0c01a22f563ca3/out/stdlib-symbols.txt
+
+/Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/967faa3ff0413afd/out/libtree_sitter-967faa3ff0413afd.rmeta: /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/lib.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/ffi.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/util.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./README.md /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./bindings.rs /Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/../src/parser.h /Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/2c0c01a22f563ca3/out/stdlib-symbols.txt
+
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/lib.rs:
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/ffi.rs:
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/util.rs:
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./README.md:
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/./bindings.rs:
+/Users/mypc/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tree-sitter-0.27.2/binding_rust/../src/parser.h:
+/Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/2c0c01a22f563ca3/out/stdlib-symbols.txt:
+
+# env-dep:OUT_DIR=/Volumes/Extern/Kippy/zed-extension/grammars/kippy/target/debug/build/tree-sitter/2c0c01a22f563ca3/out

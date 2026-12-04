@@ -18,8 +18,28 @@
 // except where a declaration or statement can start with them. The resolver
 // rejects them as top-level declaration names.
 const RESERVED = [
-  "pub", "rec", "law", "if", "then", "else", "case", "where", "module", "fn",
-  "or", "and", "not", "mod", "xor", "as", "in", "self", "Self", "while", "return", "is",
+  "pub",
+  "rec",
+  "law",
+  "if",
+  "then",
+  "else",
+  "case",
+  "where",
+  "module",
+  "fn",
+  "or",
+  "and",
+  "not",
+  "mod",
+  "xor",
+  "as",
+  "in",
+  "self",
+  "Self",
+  "while",
+  "return",
+  "is",
 ];
 
 // digit runs may contain underscores but not start or end with one
@@ -75,7 +95,8 @@ module.exports = grammar({
     field: () => [],
   },
 
-  extras: ($) => [/[ \t\r\n\f]+/, $.doc_comment, $.line_comment, $.block_comment],
+  extras: ($) =>
+    [/[ \t\r\n\f]+/, $.doc_comment, $.line_comment, $.block_comment],
 
   supertypes: ($) => [$.expression, $.type_constructor],
 
@@ -83,14 +104,20 @@ module.exports = grammar({
 
   rules: {
     // --- source structure ---
-    source_file: ($) => seq(optional($.module_declaration), repeat($.module_item)),
+    source_file: ($) =>
+      seq(optional($.module_declaration), repeat($.module_item)),
 
     module_declaration: ($) => seq("module", field("name", $.path)),
 
     module_item: ($) =>
       seq(
         repeat(field("attribute", $.attribute)),
-        choice($.use_statement, $.binding, $.derive_declaration, $.test_declaration),
+        choice(
+          $.use_statement,
+          $.binding,
+          $.derive_declaration,
+          $.test_declaration,
+        ),
       ),
 
     // `use foo { a, b }`; `pub use` re-exports
@@ -163,7 +190,8 @@ module.exports = grammar({
     alias_constructor: ($) => seq("alias", field("body", $.type_expression)),
 
     // always wraps: UserId : distinct Int. Payload-less marker? use tag.
-    distinct_constructor: ($) => seq("distinct", field("body", $.type_expression)),
+    distinct_constructor: ($) =>
+      seq("distinct", field("body", $.type_expression)),
 
     tag_constructor: () => "tag",
 
@@ -192,10 +220,12 @@ module.exports = grammar({
       seq(
         repeat(field("attribute", $.attribute)),
         field("name", $.identifier),
-        optional(choice(
-          seq("(", separated1(field("payload", $.type_expression)), ")"),
-          field("payload", $.record_type),
-        )),
+        optional(
+          choice(
+            seq("(", separated1(field("payload", $.type_expression)), ")"),
+            field("payload", $.record_type),
+          ),
+        ),
       ),
 
     type_parameter_list: ($) => seq("[", separated1($.identifier), "]"),
@@ -242,11 +272,13 @@ module.exports = grammar({
     // A `(` right after the path is its argument list (like a call), so
     // `#shrinking(x)` before a statement starting with `(` is never split.
     attribute: ($) =>
-      prec.right(seq(
-        "#",
-        field("path", $.path),
-        optional(field("args", $.attribute_arguments)),
-      )),
+      prec.right(
+        seq(
+          "#",
+          field("path", $.path),
+          optional(field("args", $.attribute_arguments)),
+        ),
+      ),
     // Arguments are ordinary expressions; the compiler reads them as it needs
     // (`#lang(int)`: a name, `#shrinking(len(xs))`: a measure over the parameters).
     attribute_arguments: ($) => collection("(", ")", $.attribute_argument),
@@ -268,17 +300,25 @@ module.exports = grammar({
 
     // --- expressions ---
     expression: ($) =>
-      choice($.lambda_expression, $.if_expression, $.return_expression, $._pipe_level),
+      choice(
+        $.lambda_expression,
+        $.if_expression,
+        $.return_expression,
+        $._pipe_level,
+      ),
 
     // postfix at pipe level: `xs |> f(__) case { ... } |> g(__)`. Operator
     // subjects need parens: `(total + bonus) case { ... }`.
     case_expression: ($) =>
       seq(
-        field("subject", choice(
-          alias($.pipe_binary, $.binary_expression),
-          $.case_expression,
-          $._postfix_level,
-        )),
+        field(
+          "subject",
+          choice(
+            alias($.pipe_binary, $.binary_expression),
+            $.case_expression,
+            $._postfix_level,
+          ),
+        ),
         "case",
         field("body", braced($.match_arm)),
       ),
@@ -297,7 +337,8 @@ module.exports = grammar({
       ),
     pipe_binary: ($) => binary($._pipe_level, "|>", $._or_level),
 
-    _or_level: ($) => choice(alias($.or_binary, $.binary_expression), $._and_level),
+    _or_level: ($) =>
+      choice(alias($.or_binary, $.binary_expression), $._and_level),
     or_binary: ($) => binary($._or_level, "or", $._and_level),
 
     _and_level: ($) =>
@@ -306,7 +347,11 @@ module.exports = grammar({
 
     // non-associative: `a < b < c` doesn't parse
     _compare_level: ($) =>
-      choice(alias($.compare_binary, $.binary_expression), $.is_expression, $._range_level),
+      choice(
+        alias($.compare_binary, $.binary_expression),
+        $.is_expression,
+        $._range_level,
+      ),
     // `stack is [..rest, top]`: true if the pattern matches. Its names are in
     // scope in the rest of an `and` chain, the `then` branch, a loop body.
     is_expression: ($) =>
@@ -326,21 +371,27 @@ module.exports = grammar({
 
     // & | xor << >>, tighter than comparison: `a & m == 0` is `(a & m) == 0`.
     // Mixing different bit operators needs parens (resolver).
-    _bit_level: ($) => choice(alias($.bit_binary, $.binary_expression), $._add_level),
+    _bit_level: ($) =>
+      choice(alias($.bit_binary, $.binary_expression), $._add_level),
     bit_binary: ($) =>
       binary($._bit_level, choice("&", "|", "xor", "<<", ">>"), $._add_level),
 
-    _add_level: ($) => choice(alias($.add_binary, $.binary_expression), $._mul_level),
+    _add_level: ($) =>
+      choice(alias($.add_binary, $.binary_expression), $._mul_level),
     add_binary: ($) => binary($._add_level, choice("+", "-"), $._mul_level),
 
     _mul_level: ($) =>
       choice(alias($.mul_binary, $.binary_expression), $._unary_level),
-    mul_binary: ($) => binary($._mul_level, choice("*", "/", "mod"), $._unary_level),
+    mul_binary: ($) =>
+      binary($._mul_level, choice("*", "/", "mod"), $._unary_level),
 
     // `not` binds tightly, same as `-`. `not a == b` is `(not a) == b`.
     _unary_level: ($) => choice($.unary_expression, $._postfix_level),
     unary_expression: ($) =>
-      seq(field("op", choice("-", "not", "~")), field("operand", $._unary_level)),
+      seq(
+        field("op", choice("-", "not", "~")),
+        field("operand", $._unary_level),
+      ),
 
     // --- postfix chain ---
     _postfix_level: ($) => choice($.postfix_expression, $._primary),
@@ -348,27 +399,36 @@ module.exports = grammar({
       prec.left(
         seq(
           field("base", $._primary),
-          repeat1(choice(
-            $.record_body,
-            $.call_suffix,
-            $.index_suffix,
-            $.field_suffix,
-            $.tuple_index_suffix,
-            $.try_suffix,
-            $.method_suffix,
-          )),
+          repeat1(
+            choice(
+              $.record_body,
+              $.call_suffix,
+              $.index_suffix,
+              $.field_suffix,
+              $.tuple_index_suffix,
+              $.try_suffix,
+              $.method_suffix,
+            ),
+          ),
         ),
       ),
 
     call_suffix: ($) =>
-      seq("(", optional(separated1(field("arg", choice($.expression, $.inout_argument)))), ")"),
+      seq(
+        "(",
+        optional(
+          separated1(field("arg", choice($.expression, $.inout_argument))),
+        ),
+        ")",
+      ),
     // `lru_get(^cache, 1)`: the call may update `cache`
     inout_argument: ($) => seq("^", field("target", $._postfix_level)),
     // type application if the base has type parameters (`id[Int](x)`, one
     // arg each), otherwise indexing (`xs[i]`, one arg). Resolver decides.
     // Function and variadic types can't be written here; alias them first:
     // `IntFn : alias fn(Int) -> Int`, then `id[IntFn](f)`.
-    index_suffix: ($) => seq("[", separated1(field("index", $.expression)), "]"),
+    index_suffix: ($) =>
+      seq("[", separated1(field("index", $.expression)), "]"),
     field_suffix: ($) => seq(".", field("field", $.field_name)),
 
     // `t.0.1`: float_literal isn't valid after `.`
@@ -399,13 +459,15 @@ module.exports = grammar({
 
     unit: () => seq("(", ")"),
 
-    list_expression: ($) => collection("[", "]", choice($.expression, $.spread_element)),
+    list_expression: ($) =>
+      collection("[", "]", choice($.expression, $.spread_element)),
     map_expression: ($) => collection("#[", "]", $.map_entry),
     map_entry: ($) =>
       seq(field("key", $.expression), "=>", field("value", $.expression)),
 
     tuple_expression: ($) => tuple($.expression),
-    parenthesized_expression: ($) => seq("(", field("value", $.expression), ")"),
+    parenthesized_expression: ($) =>
+      seq("(", field("value", $.expression), ")"),
 
     // Suffix only; a bare `{` is a block. Type base: construction. `_` base:
     // construction of the expected type, e.g. `Task : Display = _ { show = ... }`.
@@ -451,7 +513,10 @@ module.exports = grammar({
         optional($._attributes),
         "^",
         field("target", $._postfix_level),
-        field("op", choice("=", "+=", "-=", "*=", "/=", "&=", "|=", "<<=", ">>=")),
+        field(
+          "op",
+          choice("=", "+=", "-=", "*=", "/=", "&=", "|=", "<<=", ">>="),
+        ),
         field("value", $.expression),
       ),
 
@@ -488,17 +553,25 @@ module.exports = grammar({
     _attributes: ($) => repeat1(field("attribute", $.attribute)),
 
     // leaves the innermost `fn`, like `?`; no value means `()`
-    return_expression: ($) => prec.right(seq("return", optional(field("value", $.expression)))),
+    return_expression: ($) =>
+      prec.right(seq("return", optional(field("value", $.expression)))),
 
     // no `else`: then-branch must be `()`
     if_expression: ($) =>
-      prec.right(seq(
-        "if",
-        field("condition", $._pipe_level),
-        "then",
-        field("then_value", choice($.expression, $.update_statement)),
-        optional(seq("else", field("else_value", choice($.expression, $.update_statement)))),
-      )),
+      prec.right(
+        seq(
+          "if",
+          field("condition", $._pipe_level),
+          "then",
+          field("then_value", choice($.expression, $.update_statement)),
+          optional(
+            seq(
+              "else",
+              field("else_value", choice($.expression, $.update_statement)),
+            ),
+          ),
+        ),
+      ),
 
     // `else =>` is not `_ =>`: the totality checker treats else as deliberate
     // incompleteness and names the variants it swallows. A guard belongs to
@@ -524,27 +597,39 @@ module.exports = grammar({
         field("pattern", $._pattern),
         optional(seq(":", field("type_ann", $.type_expression))),
       ),
-    lambda_parameters: ($) => collection("(", ")", field("param", $.lambda_parameter)),
+    lambda_parameters: ($) =>
+      collection("(", ")", field("param", $.lambda_parameter)),
     lambda_expression: ($) =>
-      prec.right(seq(
-        "fn",
-        field("params", $.lambda_parameters),
-        optional(seq(
-          field("arrow", choice("->", "->!")),
-          field("return_type", $.type_expression),
-        )),
-        "=>",
-        field("body", $.expression),
-      )),
+      prec.right(
+        seq(
+          "fn",
+          field("params", $.lambda_parameters),
+          optional(
+            seq(
+              field("arrow", choice("->", "->!")),
+              field("return_type", $.type_expression),
+            ),
+          ),
+          "=>",
+          field("body", $.expression),
+        ),
+      ),
 
     // --- patterns ---
     // Hidden levels, like the operator ladder.
     _pattern: ($) => choice($.or_pattern, $._as_level),
     _as_level: ($) => choice($.as_pattern, $._atomic_pattern),
     or_pattern: ($) =>
-      seq(field("alternative", $._as_level), repeat1(seq("|", field("alternative", $._as_level)))),
+      seq(
+        field("alternative", $._as_level),
+        repeat1(seq("|", field("alternative", $._as_level))),
+      ),
     as_pattern: ($) =>
-      seq(field("pattern", $._atomic_pattern), "as", field("binding", $.identifier)),
+      seq(
+        field("pattern", $._atomic_pattern),
+        "as",
+        field("binding", $.identifier),
+      ),
 
     _atomic_pattern: ($) =>
       choice(
@@ -564,20 +649,22 @@ module.exports = grammar({
     path_pattern: ($) =>
       seq(
         field("constructor", $.path),
-        optional(choice(
-          seq(
-            "(",
-            choice(
-              seq(
-                sep1(field("payload", $._pattern)),
-                optional(seq(",", $.rest_pattern)),
+        optional(
+          choice(
+            seq(
+              "(",
+              choice(
+                seq(
+                  sep1(field("payload", $._pattern)),
+                  optional(seq(",", $.rest_pattern)),
+                ),
+                $.rest_pattern,
               ),
-              $.rest_pattern,
+              ")",
             ),
-            ")",
+            field("fields", $.record_pattern),
           ),
-          field("fields", $.record_pattern),
-        )),
+        ),
       ),
 
     // no interpolation in patterns
@@ -593,7 +680,13 @@ module.exports = grammar({
 
     // -1  -0.5  -10%
     negative_literal: ($) =>
-      seq("-", field("value", choice($.int_literal, $.float_literal, $.percent_literal))),
+      seq(
+        "-",
+        field(
+          "value",
+          choice($.int_literal, $.float_literal, $.percent_literal),
+        ),
+      ),
 
     // 'a'..='z'  0..<10  -5..=5
     range_pattern: ($) =>
@@ -602,16 +695,22 @@ module.exports = grammar({
         field("op", choice("..<", "..=")),
         field("end", $._range_bound),
       ),
-    _range_bound: ($) => choice($.int_literal, $.negative_literal, $.char_literal),
+    _range_bound: ($) =>
+      choice($.int_literal, $.negative_literal, $.char_literal),
 
     // `[first, ..mid, last]`: at most one rest, anywhere
     list_pattern: ($) =>
       seq(
         "[",
-        optional(choice(
-          seq(sep1($._pattern), optional(seq(",", $.rest_pattern, repeat(seq(",", $._pattern))))),
-          seq($.rest_pattern, repeat(seq(",", $._pattern))),
-        )),
+        optional(
+          choice(
+            seq(
+              sep1($._pattern),
+              optional(seq(",", $.rest_pattern, repeat(seq(",", $._pattern)))),
+            ),
+            seq($.rest_pattern, repeat(seq(",", $._pattern))),
+          ),
+        ),
         "]",
       ),
     tuple_pattern: ($) => tuple($._pattern),
@@ -632,7 +731,13 @@ module.exports = grammar({
     // head is a type parameter. Use projection_type when T has several impls
     // of the shape.
     type_expression: ($) =>
-      choice($.law_type, $.function_type, $.wildcard, $.projection_type, $._concrete_type_head),
+      choice(
+        $.law_type,
+        $.function_type,
+        $.wildcard,
+        $.projection_type,
+        $._concrete_type_head,
+      ),
 
     // A statement about all values of its parameters, as a type: the value of the name is its
     // proof. `assoc : law (a: Self, b: Self) => f(a, b) == f(b, a) = auto`. Only a binding or a
@@ -644,9 +749,14 @@ module.exports = grammar({
         "=>",
         field("body", $.expression),
       ),
-    law_parameters: ($) => collection("(", ")", field("param", $.law_parameter)),
+    law_parameters: ($) =>
+      collection("(", ")", field("param", $.law_parameter)),
     law_parameter: ($) =>
-      seq(field("name", $.identifier), ":", field("type_ann", $.type_expression)),
+      seq(
+        field("name", $.identifier),
+        ":",
+        field("type_ann", $.type_expression),
+      ),
 
     // T@Mul::Output   T@std::ops::Mul::Output   T@Mul[F32]::Output
     // A member is required. Without shape args the last segment is the
@@ -686,11 +796,7 @@ module.exports = grammar({
         optional(field("args", $.type_argument_list)),
       ),
     type_argument_list: ($) =>
-      seq(
-        "[",
-        separated1(choice($.type_expression, $.variadic_type)),
-        "]",
-      ),
+      seq("[", separated1(choice($.type_expression, $.variadic_type)), "]"),
 
     // -> and ->! stay distinct tokens so the effect checker sees which was
     // written. Bare -> on a higher-order type is effect-polymorphic. The
@@ -698,7 +804,14 @@ module.exports = grammar({
     function_type: ($) =>
       seq(
         "fn",
-        collection("(", ")", field("param", choice($.type_expression, $.variadic_type, $.inout_type))),
+        collection(
+          "(",
+          ")",
+          field(
+            "param",
+            choice($.type_expression, $.variadic_type, $.inout_type),
+          ),
+        ),
         field("arrow", choice("->", "->!")),
         field("result", $.type_expression),
       ),
@@ -716,12 +829,21 @@ module.exports = grammar({
 
     // --- constraints ---
     constraint_clause: ($) =>
-      seq("where", choice($.constraint_entry, collection("(", ")", $.constraint_entry))),
+      seq(
+        "where",
+        choice($.constraint_entry, collection("(", ")", $.constraint_entry)),
+      ),
     constraint_entry: ($) =>
-      seq(field("type_var", $.identifier), ":", field("constraint", $.constraint_sum)),
+      seq(
+        field("type_var", $.identifier),
+        ":",
+        field("constraint", $.constraint_sum),
+      ),
     // T : Eq + Into[Int]. Also derive and shape parents.
     constraint_sum: ($) =>
-      prec.left(sep1(field("shape", choice($.path_or_applied, $.shape_output)), "+")),
+      prec.left(
+        sep1(field("shape", choice($.path_or_applied, $.shape_output)), "+"),
+      ),
     // The associated types an impl binds by name: `(Item = Int, Key = Text)`.
     associated_bindings: ($) => seq("(", separated1($.associated_binding), ")"),
     associated_binding: ($) =>
@@ -763,9 +885,12 @@ module.exports = grammar({
         ),
       ),
     int_literal: () =>
-      token(new RustRegex(`(?:0[bB]${BIN}|0[oO]${OCT}|0[xX]${HEX}|${DEC})${INT_SUFFIX}`)),
+      token(
+        new RustRegex(`(?:0[bB]${BIN}|0[oO]${OCT}|0[xX]${HEX}|${DEC})${INT_SUFFIX}`),
+      ),
 
-    char_literal: () => token(new RustRegex(`'(?:[^'\\\\\\r\\n]|\\\\${ESCAPE_BODY})'`)),
+    char_literal: () =>
+      token(new RustRegex(`'(?:[^'\\\\\\r\\n]|\\\\${ESCAPE_BODY})'`)),
 
     // static_text is text minus interpolation, for compile-time constants.
     // Immediate tokens after the opening quote: no comments or newlines inside.
@@ -779,7 +904,12 @@ module.exports = grammar({
     static_text: ($) =>
       seq(
         '"',
-        repeat(choice(alias($.text_content, $.static_text_content), $.escape_sequence)),
+        repeat(
+          choice(
+            alias($.text_content, $.static_text_content),
+            $.escape_sequence,
+          ),
+        ),
         token.immediate('"'),
       ),
     // `"""` ends its line; the closing `"""` starts its own (resolver), so
@@ -787,15 +917,19 @@ module.exports = grammar({
     multiline_text: ($) =>
       seq(
         alias(/"""[ \t]*/, '"""'),
-        optional(seq(
-          $._multiline_newline,
-          repeat(choice(
-            $.multiline_content,
+        optional(
+          seq(
             $._multiline_newline,
-            $.escape_sequence,
-            $.interpolation,
-          )),
-        )),
+            repeat(
+              choice(
+                $.multiline_content,
+                $._multiline_newline,
+                $.escape_sequence,
+                $.interpolation,
+              ),
+            ),
+          ),
+        ),
         token.immediate('"""'),
       ),
     _multiline_newline: () => token.immediate(/\r?\n[ \t]*/),
@@ -803,7 +937,8 @@ module.exports = grammar({
       choice(token.immediate(prec(2, /[^"\\\r\n]+/)), token.immediate(/""?/)),
     // #"C:\dir\file"# — no escapes or interpolation; can't contain `"#`
     raw_text: () => token(/#"(?:[^"]|"+[^"#])*"+#/),
-    interpolation: ($) => seq(token.immediate("\\("), field("value", $.expression), ")"),
+    interpolation: ($) =>
+      seq(token.immediate("\\("), field("value", $.expression), ")"),
     escape_sequence: () => token.immediate(new RustRegex(`\\\\${ESCAPE_BODY}`)),
 
     // --- comments ---
@@ -815,16 +950,20 @@ module.exports = grammar({
     block_comment: () => token(seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/")),
 
     // --- identifiers, paths, holes ---
-    identifier: () => token(new RustRegex("[_\\p{ID_Start}][\\p{ID_Continue}]*")),
+    identifier: () =>
+      token(new RustRegex("[_\\p{ID_Start}][\\p{ID_Continue}]*")),
     // `self` is the current module only (a bare `self` pattern or value is a
     // resolver error); `Self` works in types and values
     path: ($) =>
       seq(
-        field("head", choice(
-          $.identifier,
-          alias("self", $.self),
-          alias("Self", $.self_type),
-        )),
+        field(
+          "head",
+          choice(
+            $.identifier,
+            alias("self", $.self),
+            alias("Self", $.self_type),
+          ),
+        ),
         repeat(seq(token.immediate("::"), field("segment", $.identifier))),
       ),
     // one-argument lambda hole. Type-directed: its scope is the innermost
