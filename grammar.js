@@ -157,6 +157,12 @@ module.exports = grammar({
         optional(field("type_params", $.type_parameter_list)),
         choice(
           seq(":", field("constructor", $.type_constructor)),
+          // a law is a value's type only: no implementation body or output
+          seq(
+            ":",
+            field("type", alias($._law_annotation, $.type_expression)),
+            optional(seq("=", field("value", $.expression))),
+          ),
           seq(
             ":",
             field("type", $.type_expression),
@@ -236,16 +242,13 @@ module.exports = grammar({
         ),
       ),
 
-    // Parameters and relations share one comma-separated list.
+    // Parameters and projection bounds share one comma-separated list.
     // Bare T or T : Eq declares T; T::Item : Eq constrains a projection.
-    // T::Item == U and T == U are equality constraints, not declarations.
-    // Resolve all parameter names before resolving bounds and relations.
+    // There are no type equality constraints; an associated type is fixed through
+    // its shape's output: `T : Iterator -> Int`.
+    // Resolve all parameter names before resolving bounds.
     type_parameter_list: ($) =>
-      seq("[", separated1(choice(
-        $.type_parameter,
-        $.projection_constraint,
-        $.type_equality_constraint,
-      )), "]"),
+      seq("[", separated1(choice($.type_parameter, $.projection_constraint)), "]"),
     type_parameter: ($) =>
       seq(
         field("name", $.identifier),
@@ -260,12 +263,6 @@ module.exports = grammar({
         ":",
         field("constraint", $.constraint_sum),
       ),
-    type_equality_constraint: ($) =>
-      seq(
-        field("lhs", $.type_expression),
-        "==",
-        field("rhs", $.type_expression),
-      ),
 
     // --- shapes ---
     // collapse[A : Eq] : fn(Self, A, fn(A, T) -> A) -> A = ...
@@ -275,7 +272,10 @@ module.exports = grammar({
         field("name", $.identifier),
         optional(field("type_params", $.type_parameter_list)),
         ":",
-        field("type_ann", $.type_expression),
+        field(
+          "type_ann",
+          choice($.type_expression, alias($._law_annotation, $.type_expression)),
+        ),
         optional(seq("=", field("default", $.expression))),
       ),
 
@@ -768,7 +768,6 @@ module.exports = grammar({
     // of the shape.
     type_expression: ($) =>
       choice(
-        $.law_type,
         $.function_type,
         $.wildcard,
         $.projection_type,
@@ -777,7 +776,9 @@ module.exports = grammar({
 
     // A statement about all values of its parameters, as a type: the value of the name is its
     // proof. `assoc : law (a: Self, b: Self) => f(a, b) == f(b, a) = auto`. Only a binding or a
-    // shape member may be of this type (the lowering says so elsewhere).
+    // shape member may be of this type, so it is not a general type_expression: its body is an
+    // expression, which would otherwise run into a following `{` or `==`.
+    _law_annotation: ($) => $.law_type,
     law_type: ($) =>
       seq(
         "law",

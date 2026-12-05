@@ -374,6 +374,53 @@
                   "type": "FIELD",
                   "name": "type",
                   "content": {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_law_annotation"
+                    },
+                    "named": true,
+                    "value": "type_expression"
+                  }
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "="
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "value",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "expression"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ":"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "type",
+                  "content": {
                     "type": "SYMBOL",
                     "name": "type_expression"
                   }
@@ -895,10 +942,6 @@
                     {
                       "type": "SYMBOL",
                       "name": "projection_constraint"
-                    },
-                    {
-                      "type": "SYMBOL",
-                      "name": "type_equality_constraint"
                     }
                   ]
                 },
@@ -921,10 +964,6 @@
                           {
                             "type": "SYMBOL",
                             "name": "projection_constraint"
-                          },
-                          {
-                            "type": "SYMBOL",
-                            "name": "type_equality_constraint"
                           }
                         ]
                       }
@@ -1030,31 +1069,6 @@
         }
       ]
     },
-    "type_equality_constraint": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "FIELD",
-          "name": "lhs",
-          "content": {
-            "type": "SYMBOL",
-            "name": "type_expression"
-          }
-        },
-        {
-          "type": "STRING",
-          "value": "=="
-        },
-        {
-          "type": "FIELD",
-          "name": "rhs",
-          "content": {
-            "type": "SYMBOL",
-            "name": "type_expression"
-          }
-        }
-      ]
-    },
     "shape_method": {
       "type": "SEQ",
       "members": [
@@ -1101,8 +1115,22 @@
           "type": "FIELD",
           "name": "type_ann",
           "content": {
-            "type": "SYMBOL",
-            "name": "type_expression"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "type_expression"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_law_annotation"
+                },
+                "named": true,
+                "value": "type_expression"
+              }
+            ]
           }
         },
         {
@@ -4262,10 +4290,6 @@
       "members": [
         {
           "type": "SYMBOL",
-          "name": "law_type"
-        },
-        {
-          "type": "SYMBOL",
           "name": "function_type"
         },
         {
@@ -4281,6 +4305,10 @@
           "name": "_concrete_type_head"
         }
       ]
+    },
+    "_law_annotation": {
+      "type": "SYMBOL",
+      "name": "law_type"
     },
     "law_type": {
       "type": "SEQ",

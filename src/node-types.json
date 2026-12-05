@@ -709,22 +709,22 @@
           }
         ]
       },
-      "constraints": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "constraint_clause",
-            "named": true
-          }
-        ]
-      },
       "constructor": {
         "multiple": false,
         "required": false,
         "types": [
           {
             "type": "type_constructor",
+            "named": true
+          }
+        ]
+      },
+      "implementation": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "record_body",
             "named": true
           }
         ]
@@ -1062,47 +1062,6 @@
     }
   },
   {
-    "type": "constraint_clause",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "constraint_entry",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "constraint_entry",
-    "named": true,
-    "fields": {
-      "constraint": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "constraint_sum",
-            "named": true
-          }
-        ]
-      },
-      "type_var": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "constraint_sum",
     "named": true,
     "fields": {
@@ -1126,16 +1085,6 @@
     "type": "derive_declaration",
     "named": true,
     "fields": {
-      "constraints": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "constraint_clause",
-            "named": true
-          }
-        ]
-      },
       "shape": {
         "multiple": false,
         "required": true,
@@ -3278,6 +3227,36 @@
     }
   },
   {
+    "type": "projection_constraint",
+    "named": true,
+    "fields": {
+      "constraint": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "constraint_sum",
+            "named": true
+          }
+        ]
+      },
+      "subject": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "projection_type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "projection_type",
     "named": true,
     "fields": {
@@ -3892,16 +3871,6 @@
           }
         ]
       },
-      "constraints": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "constraint_clause",
-            "named": true
-          }
-        ]
-      },
       "default": {
         "multiple": false,
         "required": false,
@@ -4332,6 +4301,32 @@
     }
   },
   {
+    "type": "type_parameter",
+    "named": true,
+    "fields": {
+      "constraint": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "constraint_sum",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "type_parameter_list",
     "named": true,
     "fields": {},
@@ -4340,7 +4335,11 @@
       "required": true,
       "types": [
         {
-          "type": "identifier",
+          "type": "projection_constraint",
+          "named": true
+        },
+        {
+          "type": "type_parameter",
           "named": true
         }
       ]
@@ -5026,10 +5025,6 @@
   },
   {
     "type": "use",
-    "named": false
-  },
-  {
-    "type": "where",
     "named": false
   },
   {
