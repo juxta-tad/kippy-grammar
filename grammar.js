@@ -1,8 +1,9 @@
 // Kippy grammar (Sketch C). Design rationale: notes/syntax.md
 //
-// decl = [pub] name [generics] [: type] [= value]
+// decl = [pub] name [generics] [: type] [= value | implementation_body]
 // The RHS decides the kind: record/choice/shape/distinct/alias/tag/intrinsic
-// make it a type, anything else makes it a value.
+// make it a type. A direct body after a shape annotation is an implementation;
+// an ordinary expression after `=` supplies a value, never a shape implementation.
 //
 // Separators: comma between items, semicolon after every statement.
 // Arrows: => body follows, -> return, ->! effectful return.
@@ -25,7 +26,6 @@ const RESERVED = [
   "then",
   "else",
   "case",
-  "where",
   "module",
   "fn",
   "or",
@@ -95,8 +95,9 @@ module.exports = grammar({
     field: () => [],
   },
 
-  extras: ($) =>
-    [/[ \t\r\n\f]+/, $.doc_comment, $.line_comment, $.block_comment],
+  extras: (
+    $,
+  ) => [/[ \t\r\n\f]+/, $.doc_comment, $.line_comment, $.block_comment],
 
   supertypes: ($) => [$.expression, $.type_constructor],
 
@@ -138,11 +139,13 @@ module.exports = grammar({
 
     // --- declarations ---
     // Values, types and shape implementations are all this one rule.
-    // Brackets after the name are always type parameters; one that shadows a
-    // type (`List[Int] : S`) is an error. `x : T` with no value needs #extern
-    // or #lang; an all-defaults impl is `Task : S = _ {}`.
-    // A type constructor takes no `where` and no `=`. Constraints go before
-    // `=`, annotated or not: `max[T] where T : Ord = fn (a, b) => ...`.
+    // Brackets after the name declare type parameters and constraints.
+    // The resolver rejects shadowing, duplicate parameters and undeclared names.
+    // `x : T` with no value needs #extern or #lang; an all-defaults impl is `Task : S {}`.
+    // A type constructor takes no trailing `=`.
+    // `max[T : Ord] = fn (a, b) => ...`.
+    // The resolver must reject `= expression` when the annotation names a shape.
+    // A direct record body is permitted only for a shape implementation.
     binding: ($) =>
       seq(
         field("visibility", optional("pub")),
@@ -157,18 +160,23 @@ module.exports = grammar({
           seq(
             ":",
             field("type", $.type_expression),
-            // impl header output: `Vec2 : Mul[Vec2] -> F32 = _ { ... }` binds the shape's first
-            // associated type; `Bag : Two -> (First = Int, Second = Text) = _ { ... }` names
+            // impl header output: `Vec2 : Mul[Vec2] -> F32 { ... }` binds the shape's first
+            // associated type; `Bag : Two -> (First = Int, Second = Text) { ... }` names
             // each one it binds
-            optional(seq("->", choice(
-              field("output", $._output_type),
-              field("bindings", $.associated_bindings),
-            ))),
-            optional(field("constraints", $.constraint_clause)),
-            optional(seq("=", field("value", $.expression))),
+            optional(choice(
+              seq("=", field("value", $.expression)),
+              field("implementation", $.record_body),
+              seq(
+                "->",
+                choice(
+                  field("output", $._output_type),
+                  field("bindings", $.associated_bindings),
+                ),
+                field("implementation", $.record_body),
+              ),
+            )),
           ),
           seq(
-            optional(field("constraints", $.constraint_clause)),
             "=",
             field("value", $.expression),
           ),
@@ -228,10 +236,39 @@ module.exports = grammar({
         ),
       ),
 
-    type_parameter_list: ($) => seq("[", separated1($.identifier), "]"),
+    // Parameters and relations share one comma-separated list.
+    // Bare T or T : Eq declares T; T::Item : Eq constrains a projection.
+    // T::Item == U and T == U are equality constraints, not declarations.
+    // Resolve all parameter names before resolving bounds and relations.
+    type_parameter_list: ($) =>
+      seq("[", separated1(choice(
+        $.type_parameter,
+        $.projection_constraint,
+        $.type_equality_constraint,
+      )), "]"),
+    type_parameter: ($) =>
+      seq(
+        field("name", $.identifier),
+        optional(seq(":", field("constraint", $.constraint_sum))),
+      ),
+    projection_constraint: ($) =>
+      seq(
+        field("subject", choice(
+          alias($._qualified_path, $.path),
+          $.projection_type,
+        )),
+        ":",
+        field("constraint", $.constraint_sum),
+      ),
+    type_equality_constraint: ($) =>
+      seq(
+        field("lhs", $.type_expression),
+        "==",
+        field("rhs", $.type_expression),
+      ),
 
     // --- shapes ---
-    // collapse[A] : fn(Self, A, fn(A, T) -> A) -> A where A : Eq = ...
+    // collapse[A : Eq] : fn(Self, A, fn(A, T) -> A) -> A = ...
     shape_method: ($) =>
       seq(
         repeat(field("attribute", $.attribute)),
@@ -239,7 +276,6 @@ module.exports = grammar({
         optional(field("type_params", $.type_parameter_list)),
         ":",
         field("type_ann", $.type_expression),
-        optional(field("constraints", $.constraint_clause)),
         optional(seq("=", field("default", $.expression))),
       ),
 
@@ -263,7 +299,6 @@ module.exports = grammar({
         field("type", $._concrete_type_head),
         ":",
         field("shape", $.constraint_sum),
-        optional(field("constraints", $.constraint_clause)),
       ),
 
     // --- attributes ---
@@ -470,7 +505,8 @@ module.exports = grammar({
       seq("(", field("value", $.expression), ")"),
 
     // Suffix only; a bare `{` is a block. Type base: construction. `_` base:
-    // construction of the expected type, e.g. `Task : Display = _ { show = ... }`.
+    // construction of the expected type, e.g. `task : Task = _ { name = ... }`.
+    // The same body rule is used directly in a shape implementation declaration.
     // Value base: functional update.
     record_body: ($) => braced($.record_field),
     record_field: ($) =>
@@ -828,17 +864,6 @@ module.exports = grammar({
     parenthesized_type: ($) => seq("(", field("value", $.type_expression), ")"),
 
     // --- constraints ---
-    constraint_clause: ($) =>
-      seq(
-        "where",
-        choice($.constraint_entry, collection("(", ")", $.constraint_entry)),
-      ),
-    constraint_entry: ($) =>
-      seq(
-        field("type_var", $.identifier),
-        ":",
-        field("constraint", $.constraint_sum),
-      ),
     // T : Eq + Into[Int]. Also derive and shape parents.
     constraint_sum: ($) =>
       prec.left(
@@ -886,7 +911,9 @@ module.exports = grammar({
       ),
     int_literal: () =>
       token(
-        new RustRegex(`(?:0[bB]${BIN}|0[oO]${OCT}|0[xX]${HEX}|${DEC})${INT_SUFFIX}`),
+        new RustRegex(
+          `(?:0[bB]${BIN}|0[oO]${OCT}|0[xX]${HEX}|${DEC})${INT_SUFFIX}`,
+        ),
       ),
 
     char_literal: () =>
