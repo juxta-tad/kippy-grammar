@@ -5288,7 +5288,7 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "'(?:[^'\\\\\\r\\n]|\\\\(?:[ntrbfv0'\"\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\)))'"
+        "value": "'(?:[^'\\\\\\r\\n]|\\\\(?:[ntrbfv0'\"{}\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\)))'"
       }
     },
     "text": {
@@ -5334,7 +5334,7 @@
         "value": 2,
         "content": {
           "type": "PATTERN",
-          "value": "[^\"\\\\\\r\\n]+"
+          "value": "[^\"\\\\\\r\\n{]+"
         }
       }
     },
@@ -5454,7 +5454,7 @@
             "value": 2,
             "content": {
               "type": "PATTERN",
-              "value": "[^\"\\\\\\r\\n]+"
+              "value": "[^\"\\\\\\r\\n{]+"
             }
           }
         },
@@ -5481,7 +5481,7 @@
           "type": "IMMEDIATE_TOKEN",
           "content": {
             "type": "STRING",
-            "value": "\\("
+            "value": "{"
           }
         },
         {
@@ -5494,7 +5494,7 @@
         },
         {
           "type": "STRING",
-          "value": ")"
+          "value": "}"
         }
       ]
     },
@@ -5502,7 +5502,7 @@
       "type": "IMMEDIATE_TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "\\\\(?:[ntrbfv0'\"\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))"
+        "value": "\\\\(?:[ntrbfv0'\"{}\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))"
       }
     },
     "doc_comment": {

@@ -54,7 +54,7 @@ const EXPONENT = `(?:[eE][+-]?${DEC})`;
 // 1.5 only: no `1.` (swallows the dot of `1..<n`), no `.5`
 const DEC_POINT = `${DEC}\\.${DEC}`;
 const ESCAPE_BODY = // \u(1F600) is the only unicode form
-  `(?:[ntrbfv0'"\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))`;
+  `(?:[ntrbfv0'"{}\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))`;
 
 // --- helpers -----------------------------------------------------------------
 const sep1 = (rule, sep = ",") => seq(rule, repeat(seq(sep, rule)));
@@ -932,7 +932,8 @@ module.exports = grammar({
         repeat(choice($.text_content, $.escape_sequence, $.interpolation)),
         token.immediate('"'),
       ),
-    text_content: () => token.immediate(prec(2, /[^"\\\r\n]+/)),
+    // `{` starts a value put in the text (`"a {x}"`); `\{` is the brace itself
+    text_content: () => token.immediate(prec(2, /[^"\\\r\n{]+/)),
     static_text: ($) =>
       seq(
         '"',
@@ -966,11 +967,12 @@ module.exports = grammar({
       ),
     _multiline_newline: () => token.immediate(/\r?\n[ \t]*/),
     multiline_content: () =>
-      choice(token.immediate(prec(2, /[^"\\\r\n]+/)), token.immediate(/""?/)),
+      choice(token.immediate(prec(2, /[^"\\\r\n{]+/)), token.immediate(/""?/)),
     // #"C:\dir\file"# — no escapes or interpolation; can't contain `"#`
     raw_text: () => token(/#"(?:[^"]|"+[^"#])*"+#/),
+    // `"Hello, {name}!"`: a value put in a text, any expression (a record's braces are its own)
     interpolation: ($) =>
-      seq(token.immediate("\\("), field("value", $.expression), ")"),
+      seq(token.immediate("{"), field("value", $.expression), "}"),
     escape_sequence: () => token.immediate(new RustRegex(`\\\\${ESCAPE_BODY}`)),
 
     // --- comments ---
