@@ -131,10 +131,12 @@ module.exports = grammar({
         optional(field("imports", $.import_set)),
       ),
     import_set: ($) => braced($.import_item),
+    // `name`, `name as other`, or a group below `name`: `use ui { core { Ui }, layout }`
     import_item: ($) =>
       seq(
         field("name", $.identifier),
         optional(seq("as", field("alias", $.identifier))),
+        optional(field("imports", $.import_set)),
       ),
 
     // --- declarations ---
@@ -854,12 +856,14 @@ module.exports = grammar({
       ),
 
     record_type: ($) => braced($.record_type_field),
+    // `count : Int = 0`: a field a record literal may leave out, which then has this value
     record_type_field: ($) =>
       seq(
         repeat(field("attribute", $.attribute)),
         field("name", $.field_name),
         ":",
         field("type_ann", $.type_expression),
+        optional(seq("=", field("default", $.expression))),
       ),
     tuple_type: ($) => tuple($.type_expression),
     parenthesized_type: ($) => seq("(", field("value", $.type_expression), ")"),
