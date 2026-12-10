@@ -521,6 +521,8 @@ module.exports = grammar({
     record_field: ($) =>
       choice(
         seq(
+          // `#requires(..)` on a method of an impl; any other attribute here is refused
+          repeat(field("attribute", $.attribute)),
           field("name", $.field_name),
           field(
             "op",
