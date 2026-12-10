@@ -28,6 +28,10 @@
         "named": true
       },
       {
+        "type": "inferred_field",
+        "named": true
+      },
+      {
         "type": "int_literal",
         "named": true
       },
@@ -434,6 +438,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -607,6 +615,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -927,6 +939,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -1269,6 +1285,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -1440,6 +1460,22 @@
     }
   },
   {
+    "type": "inferred_field",
+    "named": true,
+    "fields": {
+      "field": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "field_name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "inout_argument",
     "named": true,
     "fields": {
@@ -1457,6 +1493,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -1651,6 +1691,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -2102,6 +2146,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -2250,6 +2298,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -2348,6 +2400,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -2435,6 +2491,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -3143,6 +3203,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -3347,6 +3411,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -3444,6 +3512,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {
@@ -3612,6 +3684,48 @@
           {
             "type": "field_name",
             "named": true
+          }
+        ]
+      },
+      "op": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "&=",
+            "named": false
+          },
+          {
+            "type": "*=",
+            "named": false
+          },
+          {
+            "type": "+=",
+            "named": false
+          },
+          {
+            "type": "-=",
+            "named": false
+          },
+          {
+            "type": "/=",
+            "named": false
+          },
+          {
+            "type": "<<=",
+            "named": false
+          },
+          {
+            "type": "=",
+            "named": false
+          },
+          {
+            "type": ">>=",
+            "named": false
+          },
+          {
+            "type": "|=",
+            "named": false
           }
         ]
       },
@@ -4404,6 +4518,10 @@
             "named": true
           },
           {
+            "type": "inferred_field",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -4546,6 +4664,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "inferred_field",
             "named": true
           },
           {

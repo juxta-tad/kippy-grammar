@@ -492,7 +492,12 @@ module.exports = grammar({
         $.map_expression,
         $.tuple_expression,
         $.parenthesized_expression,
+        $.inferred_field,
       ),
+
+    // `bind(m, .level)`: a field named without its type, `Model.level` where a
+    // `Field[Model, _]` is expected. The checker finds the type.
+    inferred_field: ($) => seq(".", field("field", $.field_name)),
 
     unit: () => seq("(", ")"),
 
@@ -510,10 +515,19 @@ module.exports = grammar({
     // construction of the expected type, e.g. `task : Task = _ { name = ... }`.
     // The same body rule is used directly in a shape implementation declaration.
     // Value base: functional update.
+    // `m { count += 1 }`: in an update, a field may be given its old value changed by an
+    // operator, as `^x += e` does; construction has no old value to change.
     record_body: ($) => braced($.record_field),
     record_field: ($) =>
       choice(
-        seq(field("name", $.field_name), "=", field("value", $.expression)),
+        seq(
+          field("name", $.field_name),
+          field(
+            "op",
+            choice("=", "+=", "-=", "*=", "/=", "&=", "|=", "<<=", ">>="),
+          ),
+          field("value", $.expression),
+        ),
         field("name", $.field_name), // pun: `{ x }` == `{ x = x }`
         $.spread_element,
       ),
