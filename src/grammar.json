@@ -8966,10 +8966,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "placeholder"
-        },
-        {
-          "type": "SYMBOL",
           "name": "pipe_hole"
         },
         {
@@ -12891,10 +12887,6 @@
           }
         }
       ]
-    },
-    "placeholder": {
-      "type": "STRING",
-      "value": "$"
     },
     "pipe_hole": {
       "type": "STRING",

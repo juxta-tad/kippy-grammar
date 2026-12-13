@@ -615,7 +615,7 @@ module.exports = grammar({
 
     // --- primary ---
     _primary: $ => choice(
-      $.block_expression, $._literal, $.path, $.placeholder, $.pipe_hole,
+      $.block_expression, $._literal, $.path, $.pipe_hole,
       $.wildcard, // binding target or `_ { ... }` only
       $.unit, $.list_expression, $.map_expression, $.tuple_expression,
       $.parenthesized_expression, $.inferred_field,
@@ -856,7 +856,6 @@ module.exports = grammar({
     ),
     // One-argument lambda hole, scoped to the innermost call argument whose
     // expected type is a function: `map(users, show($.name))`.
-    placeholder: () => "$",
     // `xs |> map(__, $ * 2)`: every `|>` right side holds exactly one `__`
     pipe_hole: () => "__",
     wildcard: () => "_",
