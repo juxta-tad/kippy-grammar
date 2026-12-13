@@ -2,13 +2,22 @@
 // Tree-sitter, no external scanner, no declared conflicts.
 //
 // Newlines are tokens. A rule whose right edge can absorb a newline gap has a
-// hidden `_g_` twin that ends in that gap; the plain rule never does, so where a
-// statement ends is decided without GLR. Item lists are left-recursive, which
-// keeps incremental re-parsing fast: do not turn them back into repeat().
+// hidden `_g_` variant that ends in that gap; the plain rule never does, so
+// where a statement ends is decided without GLR. Line-leading operators (`.`,
+// `@`, `|>`, `case`, `else`, `and`, `or`, `then`) are ordinary tokens that
+// follow the gap. Item lists are left-recursive, which keeps incremental
+// re-parsing fast: do not turn them back into repeat().
+//
+// Layout: a newline ends a statement unless the line ends in an operator,
+// opener or comma, or the next line starts with `.`, `@`, `|>`, `case`,
+// `else`, `and`, `or` or `then`. Inside `{}` a newline or `,` separates items
+// (`;` only between statements); inside `()` and `[]` commas are required.
 //
 // Values: `name [: Type] = expr` (no let). `^x = e` updates a binding; `@`
 // resolves methods. A block's result is its final expression unless followed
 // by `;` (decided by the CST consumer).
+//
+// Rule order matters: reordering rules can change node-types.json.
 
 const RESERVED = [
   "pub", "rec", "law", "if", "then", "else", "case", "module", "fn", "or",
@@ -20,107 +29,6 @@ const CONTEXTUAL = [
   "tag", "intrinsic", "derive", "test", "type",
 ];
 const ASSIGN_OPS = ["=", "+=", "-=", "*=", "/=", "&=", "|=", "<<=", ">>="];
-
-// --- numeric and text building blocks ---
-// Digit runs may contain underscores but not start or end with one.
-const digits = (c) => `${c}(?:[${c.slice(1, -1)}_]*${c})?`;
-const DEC = digits("[0-9]"), HEX = digits("[0-9a-fA-F]"), OCT = digits("[0-7]"), BIN = digits("[01]");
-const INT_SUFFIX = "(?:U8|U16|U32|U64|I8|I16|I32|I64)?";
-const FLOAT_SUFFIX = "(?:F32|F64)";
-const EXPONENT = `(?:[eE][+-]?${DEC})`;
-const DEC_POINT = `${DEC}\\.${DEC}`; // `1.5` only: no `1.` (would eat `1..<n`), no `.5`
-const ESCAPE_BODY = `(?:[ntrbfv0'"{}\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))`; // `\u(1F600)`
-
-// --- layout ---
-const nl = $ => repeat($._newline); // optional newlines
-const g = $ => $._gap; // a required newline gap at a right edge
-const GAP = (name) => "_g_" + name;
-const ref = ($, name, gap) => $[gap ? GAP(name) : name];
-// These end at a delimiter, name or type: their gap twin is just `rule gap`,
-// so it needs no alias back to the visible kind.
-const LEAVES = new Set([
-  "module_declaration", "use_statement", "type_declaration", "implementation_declaration",
-  "derive_declaration", "test_declaration", "associated_type", "implementation_type",
-  "case_expression", "is_expression",
-]);
-const as = ($, name, gap) =>
-  !gap ? $[name] : LEAVES.has(name) ? $[GAP(name)] : alias($[GAP(name)], $[name]);
-const leaf = (name) => ({ [GAP(name)]: $ => seq($[name], g($)) });
-const twins = (name, f) => ({ [name]: $ => f($, false), [GAP(name)]: $ => f($, true) });
-const E = ($, gap) => ref($, "expression", gap);
-// `x\n  .f`: a line-leading operator, newlines included in one token.
-const continued = (op, word = false) => alias(token(new RegExp(
-  "(?:\\r?\\n[ \\t]*)+" + op.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-  (word ? "(?:[ \\t]+|\\r?\\n)" : ""),
-)), op);
-const opToken = (op, word) => choice(op, continued(op, word));
-
-// --- lists ---
-const sep1 = ($, rule, sep = ",") => seq(rule, repeat(seq(sep, nl($), rule)));
-const collection = ($, open, close, item) =>
-  seq(open, nl($), optional(seq(sep1($, item), optional(","), nl($))), close);
-// `close` is a `_nl_*` rule: newlines, then the delimiter.
-const nonempty = ($, open, close, item) => seq(open, nl($), sep1($, item), optional(","), close);
-const delimited = ($, open, close, items) => seq(open, nl($), optional($[items]), close);
-const semis = $ => seq(";", nl($));
-const members = $ => seq(choice(";", ","), nl($));
-const commas = $ => seq(",", nl($));
-// Left-recursive item list. Only the last item may end in a gap, unless the
-// gap itself separates items (`gapSeparates`: statements and members).
-const list = (name, item, sep, gapSeparates) => {
-  const prefix = name + "_speed_prefix";
-  const unit = $ =>
-    gapSeparates ? choice(seq(item($, false), sep($)), item($, true)) : seq(item($, false), sep($));
-  const last = $ => gapSeparates ? item($, false) : choice(item($, false), item($, true));
-  return {
-    [prefix]: $ => choice(unit($), seq($[prefix], unit($))),
-    [name]: $ => choice(last($), seq($[prefix], optional(last($)))),
-  };
-};
-// `(a, b, ...)` in types and patterns: two or more elements, factored tail.
-const tuple = (name, item) => {
-  const tail = "_" + name + "_tail", prefix = tail + "_speed_prefix";
-  const one = $ => field("element", $[item]);
-  return {
-    [name]: $ => seq("(", nl($), one($), ",", nl($), $[tail], ")"),
-    [tail]: $ => choice(seq(one($), nl($)), seq($[prefix], optional(seq(one($), nl($))))),
-    [prefix]: $ => choice(seq(one($), ",", nl($)), seq($[prefix], one($), ",", nl($))),
-  };
-};
-
-// --- small shapes ---
-const vis = () => field("visibility", optional("pub"));
-const rec = () => field("modifier", optional("rec"));
-const tparams = $ => optional(field("type_params", $.type_parameter_list));
-const associated = $ => optional(seq(token.immediate("::"), field("associated", $.identifier)));
-const attrs = $ => repeat(seq(field("attribute", $.attribute), nl($)));
-const typed = ($, name, rule) => seq(":", nl($), field(name, rule)); // `: T`
-const assigned = ($, name, rule) => seq("=", nl($), field(name, rule)); // `= e`
-// `= e` that may be absent; a gap twin ends in the gap or the gap-ending value.
-const optAssigned = ($, name, gap) =>
-  gap ? choice(g($), assigned($, name, $._g_expression)) : optional(assigned($, name, $.expression));
-const binary = ($, lhs, op, rhs) => seq(field("lhs", lhs), field("op", op), nl($), field("rhs", rhs));
-const updateOf = ($, value) => seq(
-  optional($._attributes), "^", field("target", $._postfix_level),
-  field("op", choice(...ASSIGN_OPS)), nl($), field("value", value),
-);
-const lambdaOf = ($, body) => prec.right(seq(
-  field("params", $.bar_parameters), optional(seq($._return_annotation, "=>")), nl($), field("body", body),
-));
-const ifHead = $ => seq($._if_nl, field("condition", $._pipe_level), $._then_nl);
-const elsePart = $ => seq(opToken("else", true), nl($));
-const lawSignature = ($, gap) => seq(
-  "law", field("name", $.identifier), tparams($), field("params", $.law_parameters),
-  $._arrow_nl, field("body", E($, gap)),
-);
-// Operator levels, loosest to tightest; every level and node has a gap twin.
-const level = (lvl, node, lower, ops, assoc = true, visible = "binary_expression") => ({
-  ...twins(node, ($, b) =>
-    binary($, $[assoc ? lvl : lower], ops.length > 1 ? choice(...ops) : ops[0], ref($, lower, b))),
-  ...twins(lvl, ($, b) => choice(
-    node === visible && !b ? $[node] : alias(ref($, node, b), $[visible]), ref($, lower, b),
-  )),
-});
 const MODULE_ITEMS = [
   "use_statement", "binding", "function_declaration", "type_declaration",
   "implementation_declaration", "law_declaration", "derive_declaration", "test_declaration",
@@ -128,6 +36,202 @@ const MODULE_ITEMS = [
 const STATEMENTS = [
   "local_binding", "update_statement", "loop_statement", "expect_statement", "local_function",
 ];
+const SHAPE_MEMBERS = ["shape_method", "shape_value", "associated_type", "shape_law"];
+const IMPL_MEMBERS = [
+  "implementation_method", "implementation_value", "implementation_type", "implementation_law",
+];
+
+// ---------------------------------------------------------------------------
+// Numeric and text regex pieces
+// ---------------------------------------------------------------------------
+
+// Digit runs may contain underscores but not start or end with one.
+const digits = (cls) => `${cls}(?:[${cls.slice(1, -1)}_]*${cls})?`;
+const DEC = digits("[0-9]");
+const HEX = digits("[0-9a-fA-F]");
+const OCT = digits("[0-7]");
+const BIN = digits("[01]");
+const INT_SUFFIX = "(?:U8|U16|U32|U64|I8|I16|I32|I64)?";
+const FLOAT_SUFFIX = "(?:F32|F64)";
+const EXPONENT = `(?:[eE][+-]?${DEC})`;
+const DEC_POINT = `${DEC}\\.${DEC}`; // `1.5` only: no `1.` (would eat `1..<n`), no `.5`
+const ESCAPE_BODY = `(?:[ntrbfv0'"{}\\\\]|x[0-9A-Fa-f]{2}|u\\([0-9A-Fa-f]{1,8}\\))`; // `\u(1F600)`
+
+// ---------------------------------------------------------------------------
+// Newlines and gap variants
+//
+// Every rule that can end in an expression comes in two variants:
+//   name      ends at its last token
+//   _g_name   ends in a newline gap (one or more newline tokens)
+// A builder receives `gapped` (true for the `_g_` variant) and passes it on to
+// whatever sits at the rule's right edge.
+// ---------------------------------------------------------------------------
+
+const newlines = ($) => repeat($._newline); // zero or more
+const gap = ($) => $._gap; // one or more, at a right edge
+const gapName = (name) => "_g_" + name;
+
+// Defines `name` and `_g_name` from one builder.
+const gapVariants = (name, build) => ({
+  [name]: ($) => build($, false),
+  [gapName(name)]: ($) => build($, true),
+});
+
+// Rules that end at a token (name, delimiter, type): the gap variant is just
+// the rule followed by a gap, so the visible node is already inside it.
+const TRAILING_GAP = new Set();
+const trailingGap = (name) => {
+  TRAILING_GAP.add(name);
+  return { [gapName(name)]: ($) => seq($[name], gap($)) };
+};
+
+// The plain or gap variant of a rule, as is (for hidden rules).
+const variant = ($, name, gapped) => $[gapped ? gapName(name) : name];
+
+// The plain or gap variant of a visible rule, still shown as `name`.
+const visibleVariant = ($, name, gapped) => {
+  if (!gapped) return $[name];
+  if (TRAILING_GAP.has(name)) return $[gapName(name)];
+  return alias($[gapName(name)], $[name]);
+};
+
+// One of several visible rules, all in the same variant.
+const anyOf = ($, names, gapped) => choice(...names.map((name) => visibleVariant($, name, gapped)));
+
+// Either variant: for a position followed by a token that may start a line.
+const eitherVariant = ($, name) => choice($[name], $[gapName(name)]);
+
+const expr = ($, gapped) => variant($, "expression", gapped);
+
+// ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
+
+const comma = ($) => seq(",", newlines($));
+const semicolon = ($) => seq(";", newlines($));
+
+// `a, b, c` with optional newlines after each separator.
+const separated = ($, item, sep = ",") => seq(item, repeat(seq(sep, newlines($), item)));
+
+// `(a, b,)`: possibly empty, trailing comma allowed.
+const bracketList = ($, open, close, item) =>
+  seq(open, newlines($), optional(seq(separated($, item), optional(","), newlines($))), close);
+
+// `[a, b]`: at least one item. `closeRule` is a `_nl_*` rule (newlines + delimiter).
+const nonEmptyList = ($, open, closeRule, item) =>
+  seq(open, newlines($), separated($, item), optional(","), closeRule);
+
+// `{ ... }` around a list rule built by `newlineList` or `commaList`.
+const bracketed = ($, open, close, listRule) => seq(open, newlines($), optional($[listRule]), close);
+
+// Left-recursive item lists. `item($, gapped)` builds one item; `head` holds
+// every item but the last, each followed by its separator.
+const leftList = (name, unit, last) => {
+  const head = name + "_speed_prefix";
+  return {
+    [head]: ($) => choice(unit($), seq($[head], unit($))),
+    [name]: ($) => choice(last($), seq($[head], optional(last($)))),
+  };
+};
+
+// Items separated by `separator` or by a newline gap (statements, `{}` lists).
+const newlineList = (name, item, separator) => leftList(
+  name,
+  ($) => choice(seq(item($, false), separator($)), item($, true)),
+  ($) => item($, false),
+);
+
+// Items separated by commas only; the last item may end in a gap.
+const commaList = (name, item) => leftList(
+  name,
+  ($) => seq(item($, false), comma($)),
+  ($) => choice(item($, false), item($, true)),
+);
+
+// `(a, b, ...)` in types and patterns: two or more elements.
+const tupleRules = (name, itemRule) => {
+  const tail = "_" + name + "_tail";
+  const head = tail + "_speed_prefix";
+  const element = ($) => field("element", $[itemRule]);
+  return {
+    [name]: ($) => seq("(", newlines($), element($), ",", newlines($), $[tail], ")"),
+    [tail]: ($) => choice(
+      seq(element($), newlines($)),
+      seq($[head], optional(seq(element($), newlines($)))),
+    ),
+    [head]: ($) => choice(
+      seq(element($), ",", newlines($)),
+      seq($[head], element($), ",", newlines($)),
+    ),
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Small shared pieces
+// ---------------------------------------------------------------------------
+
+const visibility = () => field("visibility", optional("pub"));
+const recModifier = () => field("modifier", optional("rec"));
+const typeParams = ($) => optional(field("type_params", $.type_parameter_list));
+const associatedName = ($) => optional(seq(token.immediate("::"), field("associated", $.identifier)));
+const attributes = ($) => repeat(seq(field("attribute", $.attribute), newlines($)));
+const afterColon = ($, name, rule) => seq(":", newlines($), field(name, rule)); // `: T`
+const afterEquals = ($, name, rule) => seq("=", newlines($), field(name, rule)); // `= e`
+
+// An optional `= e` at the right edge.
+const optionalDefault = ($, name, gapped) => gapped
+  ? choice(gap($), afterEquals($, name, $._g_expression))
+  : optional(afterEquals($, name, $.expression));
+
+// An optional function body at the right edge.
+const optionalBody = ($, gapped) => gapped
+  ? choice(gap($), $._g__function_body)
+  : optional($._function_body);
+
+const binary = ($, lhs, op, rhs) =>
+  seq(field("lhs", lhs), field("op", op), newlines($), field("rhs", rhs));
+
+const updateRule = ($, value) => seq(
+  optional($._attributes), "^", field("target", $._postfix_level),
+  field("op", choice(...ASSIGN_OPS)), newlines($), field("value", value),
+);
+
+const lambdaRule = ($, body) => prec.right(seq(
+  field("params", $.bar_parameters),
+  optional(seq($._return_annotation, "=>")), newlines($), field("body", body),
+));
+
+const ifHead = ($) => seq($._if_nl, field("condition", eitherVariant($, "_pipe_level")), $._then_nl);
+const elsePart = ($) => seq("else", newlines($));
+
+const lawSignature = ($, gapped) => seq(
+  "law", field("name", $.identifier), typeParams($), field("params", $.law_parameters),
+  $._arrow_nl, field("body", expr($, gapped)),
+);
+
+// One level of the binary-operator ladder: `level` is the hidden level rule,
+// `node` the operator node, `tighter` the next level down.
+//   assoc:   left-associative (otherwise both operands are `tighter`)
+//   visible: the node kind the operator node is shown as
+//   leading: a keyword operator that may also start the next line
+const binaryLevel = ({
+  level, node, tighter, ops,
+  assoc = true, visible = "binary_expression", leading = false,
+}) => {
+  const op = ops.length > 1 ? choice(...ops) : ops[0];
+  return {
+    ...gapVariants(node, ($, gapped) => leading
+      ? seq(
+        field("lhs", eitherVariant($, level)), field("op", op),
+        newlines($), field("rhs", variant($, tighter, gapped)),
+      )
+      : binary($, $[assoc ? level : tighter], op, variant($, tighter, gapped))),
+    ...gapVariants(level, ($, gapped) => choice(
+      node === visible && !gapped ? $[node] : alias(variant($, node, gapped), $[visible]),
+      variant($, tighter, gapped),
+    )),
+  };
+};
 
 module.exports = grammar({
   name: "kippy",
@@ -140,26 +244,28 @@ module.exports = grammar({
 
   rules: {
     // --- source structure ---
-    source_file: $ => seq(nl($), optional(choice(
+    source_file: $ => seq(newlines($), optional(choice(
       $._module_items,
-      seq($.module_declaration, optional(seq(semis($), optional($._module_items)))),
+      seq($.module_declaration, optional(seq(semicolon($), optional($._module_items)))),
       seq($._g_module_declaration, optional($._module_items)),
     ))),
     // A run of blank lines is one token, so long gaps stay cheap.
     _newline: () => /\r?\n(?:[ \t\f]*\r?\n)*/,
     _gap: $ => repeat1($._newline),
-    ...list("_module_items", ($, b) => as($, "module_item", b), semis, true),
+    ...newlineList("_module_items", ($, gapped) => visibleVariant($, "module_item", gapped), semicolon),
     module_declaration: $ => seq("module", field("name", $.path)),
-    ...leaf("module_declaration"),
-    ...twins("module_item", ($, b) => seq(attrs($), choice(...MODULE_ITEMS.map((n) => as($, n, b))))),
+    ...trailingGap("module_declaration"),
+    ...gapVariants("module_item", ($, gapped) => seq(attributes($), anyOf($, MODULE_ITEMS, gapped))),
 
     // `use ui { core { Ui }, layout as l }`; `pub use` re-exports
     use_statement: $ => seq(
-      vis(), "use", field("module", $.path),
+      visibility(), "use", field("module", $.path),
       optional(seq("as", field("alias", $.identifier))), optional(field("imports", $.import_set)),
     ),
-    ...leaf("use_statement"),
-    import_set: $ => collection($, "{", "}", $.import_item),
+    ...trailingGap("use_statement"),
+    import_set: $ => bracketed($, "{", "}", "_import_items"),
+    ...newlineList("_import_items", ($, gapped) => visibleVariant($, "import_item", gapped), comma),
+    ...trailingGap("import_item"),
     import_item: $ => seq(
       field("name", $.identifier),
       optional(seq("as", field("alias", $.identifier))), optional(field("imports", $.import_set)),
@@ -167,46 +273,51 @@ module.exports = grammar({
 
     // --- declarations ---
     // An uninitialized binding requires #extern or #lang (resolver).
-    ...twins("binding", ($, b) => seq(
-      vis(), rec(),
-      field("name", choice($.identifier, alias(choice(...CONTEXTUAL), $.identifier))),
-      associated($), tparams($),
-      choice(
-        b ? seq(typed($, "type", $.type_expression), g($)) : typed($, "type", $.type_expression),
-        seq(optional(typed($, "type", $.type_expression)), assigned($, "value", E($, b))),
-      ),
-    )),
+    ...gapVariants("binding", ($, gapped) => {
+      const type = afterColon($, "type", $.type_expression);
+      return seq(
+        visibility(), recModifier(),
+        field("name", choice($.identifier, alias(choice(...CONTEXTUAL), $.identifier))),
+        associatedName($), typeParams($),
+        choice(
+          gapped ? seq(type, gap($)) : type, // `x: T` (no value)
+          seq(optional(type), afterEquals($, "value", expr($, gapped))),
+        ),
+      );
+    }),
     // A bodyless signature is valid only in a shape or with an attribute (resolver).
-    ...twins("function_declaration", ($, b) => seq(
-      vis(), rec(), "fn", field("name", $.identifier), associated($), tparams($),
+    ...gapVariants("function_declaration", ($, gapped) => seq(
+      visibility(), recModifier(), "fn", field("name", $.identifier), associatedName($), typeParams($),
       field("params", $.lambda_parameters), optional($._return_annotation),
-      b ? choice(g($), $._g__function_body) : optional($._function_body),
+      optionalBody($, gapped),
     )),
     _return_annotation: $ =>
-      seq(field("arrow", choice("->", "->!")), nl($), field("return_type", $.type_expression)),
-    ...twins("_function_body", ($, b) => choice(
-      b ? seq(field("body", $.block_expression), g($)) : field("body", $.block_expression),
-      assigned($, "body", E($, b)),
+      seq(field("arrow", choice("->", "->!")), newlines($), field("return_type", $.type_expression)),
+    ...gapVariants("_function_body", ($, gapped) => choice(
+      gapped ? seq(field("body", $.block_expression), gap($)) : field("body", $.block_expression),
+      afterEquals($, "body", expr($, gapped)),
     )),
 
-    type_declaration: $ => seq(vis(), field("constructor", $.type_constructor)),
-    ...leaf("type_declaration"),
+    type_declaration: $ => seq(visibility(), field("constructor", $.type_constructor)),
+    ...trailingGap("type_declaration"),
     type_constructor: $ => choice(
       $.alias_constructor, $.distinct_constructor, $.tag_constructor, $.intrinsic_constructor,
       $.record_constructor, $.choice_constructor, $.shape_constructor,
     ),
-    _type_decl_name: $ => seq(field("name", $.identifier), tparams($)),
-    alias_constructor: $ => seq("alias", $._type_decl_name, assigned($, "body", $.type_expression)),
-    distinct_constructor: $ => seq("distinct", $._type_decl_name, assigned($, "body", $.type_expression)),
+    _type_decl_name: $ => seq(field("name", $.identifier), typeParams($)),
+    alias_constructor: $ => seq("alias", $._type_decl_name, afterEquals($, "body", $.type_expression)),
+    distinct_constructor: $ => seq("distinct", $._type_decl_name, afterEquals($, "body", $.type_expression)),
     tag_constructor: $ => seq("tag", $._type_decl_name),
     intrinsic_constructor: $ => seq("intrinsic", $._type_decl_name),
     record_constructor: $ => seq("record", $._type_decl_name, field("body", $.record_type)),
     choice_constructor: $ =>
-      seq("choice", $._type_decl_name, field("body", collection($, "{", "}", $.choice_variant))),
+      seq("choice", $._type_decl_name, field("body", bracketed($, "{", "}", "_variant_items"))),
+    ...newlineList("_variant_items", ($, gapped) => visibleVariant($, "choice_variant", gapped), comma),
+    ...trailingGap("choice_variant"),
     choice_variant: $ => seq(
-      attrs($), field("name", $.identifier),
+      attributes($), field("name", $.identifier),
       optional(choice(
-        nonempty($, "(", $._nl_rparen, field("payload", $.type_expression)),
+        nonEmptyList($, "(", $._nl_rparen, field("payload", $.type_expression)),
         field("payload", $.record_type),
       )),
     ),
@@ -214,115 +325,119 @@ module.exports = grammar({
     // --- shapes ---
     shape_constructor: $ => seq(
       "shape", $._type_decl_name,
-      optional(typed($, "parents", $.constraint_sum)), field("members", $.shape_body),
+      optional(afterColon($, "parents", $.constraint_sum)), field("members", $.shape_body),
     ),
-    shape_body: $ => delimited($, "{", "}", "_shape_items"),
-    ...list("_shape_items", ($, b) => as($, "shape_member", b), members, true),
-    ...twins("shape_member", ($, b) =>
-      choice(...["shape_method", "shape_value", "associated_type", "shape_law"].map((n) => as($, n, b)))),
-    ...twins("shape_method", ($, b) => seq(
-      attrs($), "fn", field("name", $.identifier), tparams($),
+    shape_body: $ => bracketed($, "{", "}", "_shape_items"),
+    ...newlineList("_shape_items", ($, gapped) => visibleVariant($, "shape_member", gapped), comma),
+    ...gapVariants("shape_member", ($, gapped) => anyOf($, SHAPE_MEMBERS, gapped)),
+    ...gapVariants("shape_method", ($, gapped) => seq(
+      attributes($), "fn", field("name", $.identifier), typeParams($),
       field("params", $.lambda_parameters), $._return_annotation,
-      b ? choice(g($), $._g__function_body) : optional($._function_body),
+      optionalBody($, gapped),
     )),
-    ...twins("shape_value", ($, b) => seq(
-      attrs($), field("name", choice($.identifier, alias("type", $.identifier))), tparams($),
-      typed($, "type_ann", $.type_expression), optAssigned($, "default", b),
+    ...gapVariants("shape_value", ($, gapped) => seq(
+      attributes($), field("name", choice($.identifier, alias("type", $.identifier))), typeParams($),
+      afterColon($, "type_ann", $.type_expression), optionalDefault($, "default", gapped),
     )),
-    shape_law: $ => seq(attrs($), $._law_signature, optional(assigned($, "default", $.expression))),
-    _g_shape_law: $ => seq(attrs($), choice(
-      $._g__law_signature, seq($._law_signature, assigned($, "default", $._g_expression)),
+    shape_law: $ => seq(attributes($), $._law_signature, optional(afterEquals($, "default", $.expression))),
+    _g_shape_law: $ => seq(attributes($), choice(
+      $._g__law_signature, seq($._law_signature, afterEquals($, "default", $._g_expression)),
     )),
     // `type Output`, `type Item : Eq`, `type Output = Self`
     associated_type: $ => seq(
-      attrs($), "type", field("name", $.identifier),
-      optional(typed($, "bounds", $.constraint_sum)),
-      optional(assigned($, "default", $.type_expression)),
+      attributes($), "type", field("name", $.identifier),
+      optional(afterColon($, "bounds", $.constraint_sum)),
+      optional(afterEquals($, "default", $.type_expression)),
     ),
-    ...leaf("associated_type"),
+    ...trailingGap("associated_type"),
 
     // --- impls: `impl List[T: Eq]: Eq { ... }`; no shape means inherent ---
     implementation_declaration: $ => seq(
-      vis(), "impl", field("name", $.identifier), tparams($),
-      optional(typed($, "shape", $.path_or_applied)), field("body", $.implementation_body),
+      visibility(), "impl", field("name", $.identifier), typeParams($),
+      optional(afterColon($, "shape", $.path_or_applied)), field("body", $.implementation_body),
     ),
-    ...leaf("implementation_declaration"),
-    implementation_body: $ => delimited($, "{", "}", "_impl_items"),
-    ...list("_impl_items", ($, b) => as($, "implementation_member", b), members, true),
-    ...twins("implementation_member", ($, b) => choice(...[
-      "implementation_method", "implementation_value", "implementation_type", "implementation_law",
-    ].map((n) => as($, n, b)))),
-    ...twins("implementation_method", ($, b) => seq(attrs($), as($, "function_declaration", b))),
-    ...twins("implementation_value", ($, b) => seq(attrs($), as($, "binding", b))),
+    ...trailingGap("implementation_declaration"),
+    implementation_body: $ => bracketed($, "{", "}", "_impl_items"),
+    ...newlineList("_impl_items", ($, gapped) => visibleVariant($, "implementation_member", gapped), comma),
+    ...gapVariants("implementation_member", ($, gapped) => anyOf($, IMPL_MEMBERS, gapped)),
+    ...gapVariants("implementation_method", ($, gapped) =>
+      seq(attributes($), visibleVariant($, "function_declaration", gapped))),
+    ...gapVariants("implementation_value", ($, gapped) =>
+      seq(attributes($), visibleVariant($, "binding", gapped))),
     implementation_type: $ =>
-      seq(attrs($), "type", field("name", $.identifier), assigned($, "type", $.type_expression)),
-    ...leaf("implementation_type"),
-    ...twins("implementation_law", ($, b) =>
-      seq(attrs($), "law", field("name", $.identifier), assigned($, "proof", E($, b)))),
+      seq(attributes($), "type", field("name", $.identifier), afterEquals($, "type", $.type_expression)),
+    ...trailingGap("implementation_type"),
+    ...gapVariants("implementation_law", ($, gapped) =>
+      seq(attributes($), "law", field("name", $.identifier), afterEquals($, "proof", expr($, gapped)))),
 
     // --- laws: proof required at top level, optional for shape obligations (resolver) ---
     law_declaration: $ =>
-      seq(vis(), $._law_signature, optional(assigned($, "proof", $.expression))),
-    _g_law_declaration: $ => seq(vis(), choice(
-      seq($._law_signature, assigned($, "proof", $._g_expression)), $._g__law_signature,
+      seq(visibility(), $._law_signature, optional(afterEquals($, "proof", $.expression))),
+    _g_law_declaration: $ => seq(visibility(), choice(
+      seq($._law_signature, afterEquals($, "proof", $._g_expression)), $._g__law_signature,
     )),
-    ...twins("_law_signature", lawSignature),
-    law_parameters: $ => collection($, "(", ")", field("param", $.law_parameter)),
-    law_parameter: $ => seq(field("name", $.identifier), typed($, "type_ann", $.type_expression)),
+    ...gapVariants("_law_signature", lawSignature),
+    law_parameters: $ => bracketList($, "(", ")", field("param", $.law_parameter)),
+    law_parameter: $ => seq(field("name", $.identifier), afterColon($, "type_ann", $.type_expression)),
 
     // `[T, U: Eq, T::Item: Ord]`: parameters and projection bounds in one list.
     // An associated type is fixed through the shape output: `T: Iterator -> Int`.
     type_parameter_list: $ =>
-      nonempty($, "[", $._nl_rsquare, choice($.type_parameter, $.projection_constraint)),
+      nonEmptyList($, "[", $._nl_rsquare, choice($.type_parameter, $.projection_constraint)),
     type_parameter: $ =>
-      seq(field("name", $.identifier), optional(typed($, "constraint", $.constraint_sum))),
+      seq(field("name", $.identifier), optional(afterColon($, "constraint", $.constraint_sum))),
     projection_constraint: $ => seq(
       field("subject", choice(alias($._qualified_path, $.path), $.projection_type)),
-      typed($, "constraint", $.constraint_sum),
+      afterColon($, "constraint", $.constraint_sum),
     ),
     // `derive UserId : Eq + Ord + Hash`
     derive_declaration: $ => seq(
-      "derive", tparams($), field("type", $._concrete_type_head), typed($, "shape", $.constraint_sum),
+      "derive", typeParams($), field("type", $._concrete_type_head), afterColon($, "shape", $.constraint_sum),
     ),
-    ...leaf("derive_declaration"),
+    ...trailingGap("derive_declaration"),
 
     // --- attributes ---
     // A `(` right after the path is always its argument list.
     attribute: $ =>
       prec.right(seq("#", field("path", $.path), optional(field("args", $.attribute_arguments)))),
-    attribute_arguments: $ => delimited($, "(", ")", "_attribute_items"),
-    ...list("_attribute_items", ($, b) => as($, "attribute_argument", b), commas, false),
-    ...twins("attribute_argument", ($, b) =>
-      choice(E($, b), seq(field("name", $.identifier), assigned($, "value", E($, b))))),
+    attribute_arguments: $ => bracketed($, "(", ")", "_attribute_items"),
+    ...commaList("_attribute_items", ($, gapped) => visibleVariant($, "attribute_argument", gapped)),
+    ...gapVariants("attribute_argument", ($, gapped) =>
+      choice(expr($, gapped), seq(field("name", $.identifier), afterEquals($, "value", expr($, gapped))))),
     // shared prefix, so attributes on a loop and on a binding never conflict
-    _attributes: $ => repeat1(seq(field("attribute", $.attribute), nl($))),
+    _attributes: $ => repeat1(seq(field("attribute", $.attribute), newlines($))),
 
     // --- tests ---
     test_declaration: $ => seq("test", field("name", $.static_text), field("body", $.test_body)),
-    ...leaf("test_declaration"),
-    test_body: $ => delimited($, "{", "}", "_block_items"),
+    ...trailingGap("test_declaration"),
+    test_body: $ => bracketed($, "{", "}", "_block_items"),
     // valid in any statement position; the resolver rejects it outside tests
-    ...twins("expect_statement", ($, b) => seq("expect", nl($), field("value", E($, b)))),
+    ...gapVariants("expect_statement", ($, gapped) =>
+      seq("expect", newlines($), field("value", expr($, gapped)))),
 
     // --- statements ---
-    block_expression: $ => delimited($, "{", "}", "_block_items"),
-    ...list("_block_items", ($, b) => field("item", ref($, "_statement", b)), semis, true),
-    ...twins("_statement", ($, b) => choice(ref($, "_nonexpression_statement", b), E($, b))),
-    ...twins("_nonexpression_statement", ($, b) => choice(...STATEMENTS.map((n) => as($, n, b)))),
+    block_expression: $ => bracketed($, "{", "}", "_block_items"),
+    ...newlineList("_block_items", ($, gapped) => field("item", variant($, "_statement", gapped)), semicolon),
+    ...gapVariants("_statement", ($, gapped) =>
+      choice(variant($, "_nonexpression_statement", gapped), expr($, gapped))),
+    ...gapVariants("_nonexpression_statement", ($, gapped) => anyOf($, STATEMENTS, gapped)),
     // Cover grammar: the target parses as an expression; the resolver checks it
     // is an irrefutable pattern (`(a, b) = p`, `User { name, .. } = u`).
-    ...twins("local_binding", ($, b) => seq(
-      optional($._attributes), rec(), field("target", $._postfix_level),
-      optional(typed($, "type_ann", $.type_expression)), "=", nl($), field("value", E($, b)),
+    ...gapVariants("local_binding", ($, gapped) => seq(
+      optional($._attributes), recModifier(), field("target", $._postfix_level),
+      optional(afterColon($, "type_ann", $.type_expression)),
+      "=", newlines($), field("value", expr($, gapped)),
     )),
-    ...twins("local_function", ($, b) => seq(optional($._attributes), as($, "function_declaration", b))),
+    ...gapVariants("local_function", ($, gapped) =>
+      seq(optional($._attributes), visibleVariant($, "function_declaration", gapped))),
     // `^total += x`, `^xs[i] = v`: a successive value, not shared mutable storage
-    ...twins("update_statement", ($, b) => choice(ref($, "_closed_update", b), ref($, "_open_update", b))),
-    ...twins("_closed_update", ($, b) => updateOf($, ref($, "_closed_expression", b))),
-    ...twins("_open_update", ($, b) => updateOf($, ref($, "_open_expression", b))),
+    ...gapVariants("update_statement", ($, gapped) =>
+      choice(variant($, "_closed_update", gapped), variant($, "_open_update", gapped))),
+    ...gapVariants("_closed_update", ($, gapped) => updateRule($, variant($, "_closed_expression", gapped))),
+    ...gapVariants("_open_update", ($, gapped) => updateRule($, variant($, "_open_expression", gapped))),
     // `x in xs => body`, `x in xs while c => body`, `while c => body`.
     // Loops are `()`; `#shrinking(m)` names the termination measure.
-    ...twins("loop_statement", ($, b) => seq(
+    ...gapVariants("loop_statement", ($, gapped) => seq(
       optional($._attributes),
       choice(
         seq(
@@ -331,154 +446,170 @@ module.exports = grammar({
         ),
         seq($._while_nl, field("condition", $._pipe_level)),
       ),
-      $._arrow_nl, field("body", ref($, "_statement", b)),
+      $._arrow_nl, field("body", variant($, "_statement", gapped)),
     )),
 
     // --- expressions ---
     // Dangling else is settled by the grammar: `else` may only follow a closed
     // branch (one whose right edge is not an else-less `if`), so it belongs to
     // the innermost `if`. Without `else` the then-branch must be `()`.
-    ...twins("expression", ($, b) => choice(ref($, "_closed_expression", b), ref($, "_open_expression", b))),
-    ...twins("_closed_expression", ($, b) => choice(
-      alias(ref($, "_matched_if", b), $.if_expression),
-      alias(ref($, "_matched_return", b), $.return_expression),
-      alias(ref($, "_matched_lambda", b), $.lambda_expression),
-      ref($, "_pipe_level", b),
+    ...gapVariants("expression", ($, gapped) =>
+      choice(variant($, "_closed_expression", gapped), variant($, "_open_expression", gapped))),
+    ...gapVariants("_closed_expression", ($, gapped) => choice(
+      alias(variant($, "_matched_if", gapped), $.if_expression),
+      alias(variant($, "_matched_return", gapped), $.return_expression),
+      alias(variant($, "_matched_lambda", gapped), $.lambda_expression),
+      variant($, "_pipe_level", gapped),
     )),
-    ...twins("_open_expression", ($, b) => choice(
-      alias(ref($, "_unmatched_if", b), $.if_expression),
-      alias(ref($, "_unmatched_return", b), $.return_expression),
-      alias(ref($, "_unmatched_lambda", b), $.lambda_expression),
+    ...gapVariants("_open_expression", ($, gapped) => choice(
+      alias(variant($, "_unmatched_if", gapped), $.if_expression),
+      alias(variant($, "_unmatched_return", gapped), $.return_expression),
+      alias(variant($, "_unmatched_lambda", gapped), $.lambda_expression),
     )),
     if_expression: $ => $._unmatched_if,
-    ...twins("_matched_if", ($, b) => seq(
-      ifHead($), field("then_value", choice($._closed_branch, $._g__closed_branch)),
-      elsePart($), field("else_value", ref($, "_closed_branch", b)),
+    // In a match arm `else` after a newline could also start an `else =>` arm;
+    // prec(1) keeps it on the `if`, as everywhere else.
+    ...gapVariants("_matched_if", ($, gapped) => prec(1, seq(
+      ifHead($), field("then_value", eitherVariant($, "_closed_branch")),
+      elsePart($), field("else_value", variant($, "_closed_branch", gapped)),
+    ))),
+    ...gapVariants("_unmatched_if", ($, gapped) => choice(
+      seq(ifHead($), field("then_value", variant($, "_branch", gapped))),
+      prec(1, seq(
+        ifHead($), field("then_value", eitherVariant($, "_closed_branch")),
+        elsePart($), field("else_value", variant($, "_open_branch", gapped)),
+      )),
     )),
-    ...twins("_unmatched_if", ($, b) => choice(
-      seq(ifHead($), field("then_value", ref($, "_branch", b))),
-      seq(
-        ifHead($), field("then_value", choice($._closed_branch, $._g__closed_branch)),
-        elsePart($), field("else_value", ref($, "_open_branch", b)),
-      ),
+    ...gapVariants("_branch", ($, gapped) =>
+      choice(variant($, "_closed_branch", gapped), variant($, "_open_branch", gapped))),
+    ...gapVariants("_closed_branch", ($, gapped) => choice(
+      variant($, "_closed_expression", gapped),
+      alias(variant($, "_closed_update", gapped), $.update_statement),
     )),
-    ...twins("_branch", ($, b) => choice(ref($, "_closed_branch", b), ref($, "_open_branch", b))),
-    ...twins("_closed_branch", ($, b) =>
-      choice(ref($, "_closed_expression", b), alias(ref($, "_closed_update", b), $.update_statement))),
-    ...twins("_open_branch", ($, b) =>
-      choice(ref($, "_open_expression", b), alias(ref($, "_open_update", b), $.update_statement))),
+    ...gapVariants("_open_branch", ($, gapped) => choice(
+      variant($, "_open_expression", gapped),
+      alias(variant($, "_open_update", gapped), $.update_statement),
+    )),
     // leaves the innermost `fn`; no value means `()`
     return_expression: $ => $._matched_return,
-    ...twins("_matched_return", ($, b) => choice(
-      b ? seq("return", g($)) : "return",
-      seq("return", field("value", ref($, "_closed_expression", b))),
+    ...gapVariants("_matched_return", ($, gapped) => choice(
+      gapped ? seq("return", gap($)) : "return",
+      seq("return", field("value", variant($, "_closed_expression", gapped))),
     )),
-    ...twins("_unmatched_return", ($, b) => seq("return", field("value", ref($, "_open_expression", b)))),
+    ...gapVariants("_unmatched_return", ($, gapped) =>
+      seq("return", field("value", variant($, "_open_expression", gapped)))),
     lambda_expression: $ => $._matched_lambda,
-    ...twins("_matched_lambda", ($, b) => lambdaOf($, ref($, "_closed_expression", b))),
-    ...twins("_unmatched_lambda", ($, b) => lambdaOf($, ref($, "_open_expression", b))),
+    ...gapVariants("_matched_lambda", ($, gapped) => lambdaRule($, variant($, "_closed_expression", gapped))),
+    ...gapVariants("_unmatched_lambda", ($, gapped) => lambdaRule($, variant($, "_open_expression", gapped))),
 
     // Postfix at pipe level: `xs |> f(__) case { ... } |> g(__)`.
     // Operator subjects need parens: `(a + b) case { ... }`.
     case_expression: $ => seq(
-      field("subject", choice($._case_subject, $._g__case_subject)),
-      opToken("case", true), nl($), field("body", $._case_arms),
+      field("subject", eitherVariant($, "_case_subject")),
+      "case", newlines($), field("body", $._case_arms),
     ),
-    ...leaf("case_expression"),
-    ...twins("_case_subject", ($, b) => choice(
-      alias(ref($, "pipe_binary", b), $.binary_expression),
-      ref($, "case_expression", b), ref($, "_postfix_level", b),
+    ...trailingGap("case_expression"),
+    ...gapVariants("_case_subject", ($, gapped) => choice(
+      alias(variant($, "pipe_binary", gapped), $.binary_expression),
+      variant($, "case_expression", gapped), variant($, "_postfix_level", gapped),
     )),
-    _case_arms: $ => delimited($, "{", "}", "_match_items"),
-    ...list("_match_items", ($, b) => as($, "match_arm", b), commas, false),
+    _case_arms: $ => bracketed($, "{", "}", "_match_items"),
+    ...newlineList("_match_items", ($, gapped) => visibleVariant($, "match_arm", gapped), comma),
     // `else =>` is deliberate incompleteness, not `_ =>`: the totality checker
     // names the variants it covers. A guard belongs to the whole arm.
-    ...twins("match_arm", ($, b) => seq(
+    ...gapVariants("match_arm", ($, gapped) => seq(
       choice(
         seq(field("pattern", $._pattern), optional(seq($._if_nl, field("guard", $.expression)))),
         "else",
       ),
-      $._arrow_nl, field("value", E($, b)),
+      $._arrow_nl, field("value", expr($, gapped)),
     )),
 
     // --- operator ladder; levels are hidden ---
-    ...twins("_pipe_level", ($, b) => choice(
-      alias(ref($, "pipe_binary", b), $.binary_expression),
-      as($, "case_expression", b), ref($, "_or_level", b),
+    ...gapVariants("_pipe_level", ($, gapped) => choice(
+      alias(variant($, "pipe_binary", gapped), $.binary_expression),
+      visibleVariant($, "case_expression", gapped), variant($, "_or_level", gapped),
     )),
-    ...twins("pipe_binary", ($, b) => seq(
-      choice(
-        seq(field("lhs", $._pipe_level), field("op", opToken("|>"))),
-        seq(field("lhs", $._g__pipe_level), field("op", continued("|>"))),
-      ),
-      nl($), field("rhs", ref($, "_or_level", b)),
+    ...gapVariants("pipe_binary", ($, gapped) => seq(
+      field("lhs", eitherVariant($, "_pipe_level")), field("op", "|>"),
+      newlines($), field("rhs", variant($, "_or_level", gapped)),
     )),
-    ...level("_or_level", "or_binary", "_and_level", ["or"]),
-    ...level("_and_level", "and_binary", "_compare_level", ["and"]),
+    ...binaryLevel({
+      level: "_or_level", node: "or_binary", tighter: "_and_level", ops: ["or"], leading: true,
+    }),
+    ...binaryLevel({
+      level: "_and_level", node: "and_binary", tighter: "_compare_level", ops: ["and"], leading: true,
+    }),
     // non-associative: `a < b < c` does not parse
-    ...twins("_compare_level", ($, b) => choice(
-      alias(ref($, "compare_binary", b), $.binary_expression),
-      as($, "is_expression", b), ref($, "_range_level", b),
+    ...gapVariants("_compare_level", ($, gapped) => choice(
+      alias(variant($, "compare_binary", gapped), $.binary_expression),
+      visibleVariant($, "is_expression", gapped), variant($, "_range_level", gapped),
     )),
-    ...twins("compare_binary", ($, b) =>
-      binary($, $._range_level, choice("==", "!=", "<", ">", "<=", ">="), ref($, "_range_level", b))),
+    ...gapVariants("compare_binary", ($, gapped) => binary(
+      $, $._range_level, choice("==", "!=", "<", ">", "<=", ">="), variant($, "_range_level", gapped),
+    )),
     // `stack is [..rest, top]`: its names scope over the rest of an `and`
     // chain, the `then` branch, or a loop body
     is_expression: $ =>
-      seq(field("value", $._range_level), "is", nl($), field("pattern", $._pattern)),
-    ...leaf("is_expression"),
+      seq(field("value", $._range_level), "is", newlines($), field("pattern", $._pattern)),
+    ...trailingGap("is_expression"),
     // `a..<b`, `a..=b`: non-associative, both ends required
-    ...level("_range_level", "range_expression", "_bit_level", ["..<", "..="], false, "range_expression"),
+    ...binaryLevel({
+      level: "_range_level", node: "range_expression", tighter: "_bit_level", ops: ["..<", "..="],
+      assoc: false, visible: "range_expression",
+    }),
     // tighter than comparison: `a & m == 0` is `(a & m) == 0`; mixing needs parens (resolver)
-    ...level("_bit_level", "bit_binary", "_add_level", ["&", "|", "xor", "<<", ">>"]),
-    ...level("_add_level", "add_binary", "_mul_level", ["+", "-"]),
-    ...level("_mul_level", "mul_binary", "_unary_level", ["*", "/", "mod"]),
+    ...binaryLevel({
+      level: "_bit_level", node: "bit_binary", tighter: "_add_level", ops: ["&", "|", "xor", "<<", ">>"],
+    }),
+    ...binaryLevel({
+      level: "_add_level", node: "add_binary", tighter: "_mul_level", ops: ["+", "-"],
+    }),
+    ...binaryLevel({
+      level: "_mul_level", node: "mul_binary", tighter: "_unary_level", ops: ["*", "/", "mod"],
+    }),
     // `not a == b` is `(not a) == b`
-    ...twins("_unary_level", ($, b) => choice(as($, "unary_expression", b), ref($, "_postfix_level", b))),
-    ...twins("unary_expression", ($, b) =>
-      seq(field("op", choice("-", "not", "~")), nl($), field("operand", ref($, "_unary_level", b)))),
+    ...gapVariants("_unary_level", ($, gapped) =>
+      choice(visibleVariant($, "unary_expression", gapped), variant($, "_postfix_level", gapped))),
+    ...gapVariants("unary_expression", ($, gapped) => seq(
+      field("op", choice("-", "not", "~")), newlines($), field("operand", variant($, "_unary_level", gapped)),
+    )),
 
     // --- postfix chain ---
-    // Suffixes stay flat. A newline can precede only `.` and `@`; after a
-    // consumed gap they need the compound token (plain `.` starts a statement).
+    // Suffixes stay flat. After a newline gap only `.` and `@` continue the
+    // chain; `x⏎.f` is one expression (prec 1), so a separate `.f` statement
+    // (an inferred field) needs a `;` before it.
     _postfix_level: $ => choice($._primary, $.postfix_expression),
     postfix_expression: $ => $._chain,
     _same_suffix: $ => choice(
-      $.record_body, $.call_suffix, $.index_suffix, $.field_suffix,
-      $.tuple_index_suffix, $.try_suffix, $.method_suffix,
+      $.record_body, $.call_suffix, $.index_suffix, $._line_suffix, $.try_suffix,
     ),
-    field_suffix: $ => seq(opToken("."), field("field", $.field_name)),
-    _continued_field: $ => seq(continued("."), field("field", $.field_name)),
+    _line_suffix: $ => choice($.field_suffix, $.tuple_index_suffix, $.method_suffix),
+    field_suffix: $ => seq(".", field("field", $.field_name)),
     // `t.0.1`
-    tuple_index_suffix: $ => seq(opToken("."), field("index", $.tuple_index)),
-    _continued_tuple_index: $ => seq(continued("."), field("index", $.tuple_index)),
+    tuple_index_suffix: $ => seq(".", field("index", $.tuple_index)),
     tuple_index: () => token.immediate(/0|[1-9][0-9]*/),
     // `x@len()`; `x@Shape::method` picks between two shapes' methods
-    method_suffix: $ => seq(opToken("@"), field("method", $.path)),
-    _continued_method: $ => seq(continued("@"), field("method", $.path)),
-    _continuation_suffix: $ => choice(
-      alias($._continued_field, $.field_suffix),
-      alias($._continued_tuple_index, $.tuple_index_suffix),
-      alias($._continued_method, $.method_suffix),
-    ),
-    _base_gap: $ => seq($._primary, g($)),
+    method_suffix: $ => seq("@", field("method", $.path)),
+    _base_gap: $ => seq($._primary, gap($)),
     _chain: $ => choice(
       seq(field("base", $._primary), $._same_suffix),
-      seq(field("base", $._base_gap), $._continuation_suffix),
+      prec(1, seq(field("base", $._base_gap), $._line_suffix)),
       seq($._chain, $._same_suffix),
-      seq($._chain_gap, $._continuation_suffix),
+      prec(1, seq($._chain_gap, $._line_suffix)),
     ),
-    _chain_gap: $ => seq($._chain, g($)),
+    _chain_gap: $ => seq($._chain, gap($)),
     _g__postfix_level: $ => choice($._base_gap, alias($._chain_gap, $.postfix_expression)),
     try_suffix: () => "?",
-    call_suffix: $ => delimited($, "(", ")", "_call_items"),
-    ...list("_call_items", ($, b) =>
-      field("arg", choice(E($, b), as($, "inout_argument", b))), commas, false),
+    call_suffix: $ => bracketed($, "(", ")", "_call_items"),
+    ...commaList("_call_items", ($, gapped) =>
+      field("arg", choice(expr($, gapped), visibleVariant($, "inout_argument", gapped)))),
     // `f(^cache, 1)`
-    ...twins("inout_argument", ($, b) => seq("^", field("target", ref($, "_postfix_level", b)))),
+    ...gapVariants("inout_argument", ($, gapped) =>
+      seq("^", field("target", variant($, "_postfix_level", gapped)))),
     // type application (`id[Int](x)`) or indexing (`xs[i]`); the resolver decides
-    index_suffix: $ => seq("[", nl($), $._index_items, "]"),
-    ...list("_index_items", ($, b) => field("index", E($, b)), commas, false),
+    index_suffix: $ => seq("[", newlines($), $._index_items, "]"),
+    ...commaList("_index_items", ($, gapped) => field("index", expr($, gapped))),
     field_name: $ => reserved("field", $.identifier),
 
     // --- primary ---
@@ -492,49 +623,55 @@ module.exports = grammar({
     inferred_field: $ => seq(".", field("field", $.field_name)),
     unit: $ => seq("(", $._nl_rparen),
     parenthesized_expression: $ =>
-      seq("(", nl($), field("value", choice($.expression, $._g_expression)), ")"),
+      seq("(", newlines($), field("value", eitherVariant($, "expression")), ")"),
     tuple_expression: $ =>
-      seq("(", nl($), field("element", $.expression), ",", nl($), $._tuple_items, ")"),
-    ...list("_tuple_items", ($, b) => field("element", E($, b)), commas, false),
-    list_expression: $ => delimited($, "[", "]", "_list_items"),
-    ...list("_list_items", ($, b) => choice(E($, b), as($, "spread_element", b)), commas, false),
+      seq("(", newlines($), field("element", $.expression), ",", newlines($), $._tuple_items, ")"),
+    ...commaList("_tuple_items", ($, gapped) => field("element", expr($, gapped))),
+    list_expression: $ => bracketed($, "[", "]", "_list_items"),
+    ...commaList("_list_items", ($, gapped) =>
+      choice(expr($, gapped), visibleVariant($, "spread_element", gapped))),
     // `..base` in lists and record bodies; a bare `..` only in binding targets.
     spread_element: $ => seq("..", optional(field("base", $.expression))),
-    _g_spread_element: $ => choice(seq("..", g($)), seq("..", field("base", $._g_expression))),
-    map_expression: $ => delimited($, "#[", "]", "_map_items"),
-    ...list("_map_items", ($, b) => as($, "map_entry", b), commas, false),
-    ...twins("map_entry", ($, b) => seq(field("key", $.expression), $._arrow_nl, field("value", E($, b)))),
+    _g_spread_element: $ => choice(seq("..", gap($)), seq("..", field("base", $._g_expression))),
+    map_expression: $ => bracketed($, "#[", "]", "_map_items"),
+    ...commaList("_map_items", ($, gapped) => visibleVariant($, "map_entry", gapped)),
+    ...gapVariants("map_entry", ($, gapped) =>
+      seq(field("key", $.expression), $._arrow_nl, field("value", expr($, gapped)))),
     // A suffix only; a bare `{` is a block. Type base: construction; `_` base:
     // the expected type; value base: update, where `count += 1` is allowed.
-    record_body: $ => delimited($, "{", "}", "_record_items"),
-    ...list("_record_items", ($, b) => as($, "record_field", b), commas, false),
-    ...twins("record_field", ($, b) => choice(
-      seq(field("name", $.field_name), field("op", choice(...ASSIGN_OPS)), nl($), field("value", E($, b))),
-      b ? seq(field("name", $.field_name), g($)) : field("name", $.field_name), // pun: `{ x }`
-      as($, "spread_element", b),
-    )),
+    record_body: $ => bracketed($, "{", "}", "_record_items"),
+    ...newlineList("_record_items", ($, gapped) => visibleVariant($, "record_field", gapped), comma),
+    ...gapVariants("record_field", ($, gapped) => {
+      const name = field("name", $.field_name);
+      return choice(
+        seq(name, field("op", choice(...ASSIGN_OPS)), newlines($), field("value", expr($, gapped))),
+        gapped ? seq(name, gap($)) : name, // pun: `{ x }`
+        visibleVariant($, "spread_element", gapped),
+      );
+    }),
 
     // --- functions ---
     // Parameters may be any irrefutable pattern; in `|...|` lambdas an
     // or-pattern needs parens, since `|` closes the list.
-    lambda_parameters: $ => collection($, "(", ")", field("param", $.lambda_parameter)),
+    lambda_parameters: $ => bracketList($, "(", ")", field("param", $.lambda_parameter)),
     lambda_parameter: $ => seq(
       optional(field("inout", alias("^", $.inout))), field("pattern", $._pattern),
-      optional(typed($, "type_ann", $.type_expression)),
+      optional(afterColon($, "type_ann", $.type_expression)),
     ),
     bar_parameters: $ => choice(
-      "||", seq("|", nl($), sep1($, field("param", $.bar_parameter)), optional(","), nl($), "|"),
+      "||",
+      seq("|", newlines($), separated($, field("param", $.bar_parameter)), optional(","), newlines($), "|"),
     ),
     bar_parameter: $ => seq(
       optional(field("inout", alias("^", $.inout))), field("pattern", $._as_level),
-      optional(typed($, "type_ann", $.type_expression)),
+      optional(afterColon($, "type_ann", $.type_expression)),
     ),
 
     // --- patterns ---
     _pattern: $ => choice($.or_pattern, $._as_level),
     _as_level: $ => choice($.as_pattern, $._atomic_pattern),
     or_pattern: $ => seq(
-      field("alternative", $._as_level), repeat1(seq("|", nl($), field("alternative", $._as_level))),
+      field("alternative", $._as_level), repeat1(seq("|", newlines($), field("alternative", $._as_level))),
     ),
     as_pattern: $ => seq(field("pattern", $._atomic_pattern), "as", field("binding", $.identifier)),
     _atomic_pattern: $ => choice(
@@ -546,9 +683,9 @@ module.exports = grammar({
       field("constructor", $.path),
       optional(choice(
         seq(
-          "(", nl($),
+          "(", newlines($),
           choice(
-            seq(sep1($, field("payload", $._pattern)), optional(seq(",", nl($), $.rest_pattern))),
+            seq(separated($, field("payload", $._pattern)), optional(seq(",", newlines($), $.rest_pattern))),
             $.rest_pattern,
           ),
           $._nl_rparen,
@@ -569,32 +706,32 @@ module.exports = grammar({
     _range_bound: $ => choice($.int_literal, $.negative_literal, $.char_literal),
     // `[first, ..mid, last]`: at most one rest, anywhere
     list_pattern: $ => seq(
-      "[", nl($),
+      "[", newlines($),
       optional(seq(
         choice(
           seq(
-            sep1($, $._pattern),
-            optional(seq(",", nl($), $.rest_pattern, repeat(seq(",", nl($), $._pattern)))),
+            separated($, $._pattern),
+            optional(seq(",", newlines($), $.rest_pattern, repeat(seq(",", newlines($), $._pattern)))),
           ),
-          seq($.rest_pattern, repeat(seq(",", nl($), $._pattern))),
+          seq($.rest_pattern, repeat(seq(",", newlines($), $._pattern))),
         ),
-        nl($),
+        newlines($),
       )),
       "]",
     ),
-    ...tuple("tuple_pattern", "_pattern"),
-    parenthesized_pattern: $ => seq("(", nl($), field("value", $._pattern), $._nl_rparen),
+    ...tupleRules("tuple_pattern", "_pattern"),
+    parenthesized_pattern: $ => seq("(", newlines($), field("value", $._pattern), $._nl_rparen),
     // nameless: the type comes from the scrutinee
     record_pattern: $ => seq(
-      "{", nl($),
+      "{", newlines($),
       optional(seq(
-        choice(seq(sep1($, $.record_pattern_field), optional(seq(",", nl($), ".."))), ".."),
-        nl($),
+        choice(seq(separated($, $.record_pattern_field), optional(seq(",", newlines($), ".."))), ".."),
+        newlines($),
       )),
       "}",
     ),
     record_pattern_field: $ => choice(
-      seq(field("name", $.field_name), "=", nl($), field("value", $._pattern)),
+      seq(field("name", $.field_name), "=", newlines($), field("value", $._pattern)),
       field("name", $.field_name),
     ),
     rest_pattern: $ => seq("..", optional(field("binding", $.identifier))), // last only
@@ -627,27 +764,28 @@ module.exports = grammar({
     path_or_applied: $ =>
       seq(field("constructor", $.path), optional(field("args", $.type_argument_list))),
     type_argument_list: $ =>
-      nonempty($, "[", $._nl_rsquare, choice($.type_expression, $.variadic_type)),
+      nonEmptyList($, "[", $._nl_rsquare, choice($.type_expression, $.variadic_type)),
     // `->` and `->!` stay distinct for the effect checker; the arrow is required.
     function_type: $ => seq(
       "fn",
-      collection($, "(", ")", field("param", choice($.type_expression, $.variadic_type, $.inout_type))),
-      field("arrow", choice("->", "->!")), nl($), field("result", $.type_expression),
+      bracketList($, "(", ")", field("param", choice($.type_expression, $.variadic_type, $.inout_type))),
+      field("arrow", choice("->", "->!")), newlines($), field("result", $.type_expression),
     ),
-    record_type: $ => delimited($, "{", "}", "_record_type_items"),
-    ...list("_record_type_items", ($, b) => as($, "record_type_field", b), commas, false),
+    record_type: $ => bracketed($, "{", "}", "_record_type_items"),
+    ...newlineList("_record_type_items", ($, gapped) =>
+      visibleVariant($, "record_type_field", gapped), comma),
     // `count : Int = 0`: a field a literal may omit
-    ...twins("record_type_field", ($, b) => seq(
-      attrs($), field("name", $.field_name),
-      typed($, "type_ann", $.type_expression), optAssigned($, "default", b),
+    ...gapVariants("record_type_field", ($, gapped) => seq(
+      attributes($), field("name", $.field_name),
+      afterColon($, "type_ann", $.type_expression), optionalDefault($, "default", gapped),
     )),
-    ...tuple("tuple_type", "type_expression"),
-    parenthesized_type: $ => seq("(", nl($), field("value", $.type_expression), $._nl_rparen),
+    ...tupleRules("tuple_type", "type_expression"),
+    parenthesized_type: $ => seq("(", newlines($), field("value", $.type_expression), $._nl_rparen),
 
     // --- constraints ---
     // `T : Eq + Into[Int]`; also derive and shape parents
     constraint_sum: $ =>
-      prec.left(sep1($, field("shape", choice($.path_or_applied, $.shape_output)), "+")),
+      prec.left(separated($, field("shape", choice($.path_or_applied, $.shape_output)), "+")),
     // `Add[T] -> O` binds the shape's associated type; tighter than `+`
     shape_output: $ => seq(
       field("shape", $.path_or_applied), $._thin_arrow_nl,
@@ -655,8 +793,8 @@ module.exports = grammar({
     ),
     _output_type: $ => choice($.wildcard, $._concrete_type_head),
     // `(Item = Int, Key = Text)`
-    associated_bindings: $ => nonempty($, "(", $._nl_rparen, $.associated_binding),
-    associated_binding: $ => seq(field("name", $.identifier), assigned($, "type", $.type_expression)),
+    associated_bindings: $ => nonEmptyList($, "(", $._nl_rparen, $.associated_binding),
+    associated_binding: $ => seq(field("name", $.identifier), afterEquals($, "type", $.type_expression)),
 
     // --- literals ---
     _literal: $ => choice(
@@ -698,7 +836,7 @@ module.exports = grammar({
     // `#"C:\dir\file"#`: no escapes or interpolation; cannot contain `"#`
     raw_text: () => token(/#"(?:[^"]|"+[^"#])*"+#/),
     interpolation: $ =>
-      seq(token.immediate("{"), nl($), field("value", choice($.expression, $._g_expression)), "}"),
+      seq(token.immediate("{"), newlines($), field("value", eitherVariant($, "expression")), "}"),
     escape_sequence: () => token.immediate(new RustRegex(`\\\\${ESCAPE_BODY}`)),
 
     // --- comments ---
@@ -723,13 +861,13 @@ module.exports = grammar({
     wildcard: () => "_",
 
     // --- factored punctuation (mask-50): one hidden rule per `token + newlines` ---
-    _arrow_nl: $ => seq("=>", nl($)),
-    _thin_arrow_nl: $ => seq("->", nl($)),
-    _if_nl: $ => seq("if", nl($)),
-    _then_nl: $ => seq("then", nl($)),
-    _while_nl: $ => seq("while", nl($)),
-    _in_nl: $ => seq("in", nl($)),
-    _nl_rparen: $ => seq(nl($), ")"),
-    _nl_rsquare: $ => seq(nl($), "]"),
+    _arrow_nl: $ => seq("=>", newlines($)),
+    _thin_arrow_nl: $ => seq("->", newlines($)),
+    _if_nl: $ => seq("if", newlines($)),
+    _then_nl: $ => seq("then", newlines($)),
+    _while_nl: $ => seq("while", newlines($)),
+    _in_nl: $ => seq("in", newlines($)),
+    _nl_rparen: $ => seq(newlines($), ")"),
+    _nl_rsquare: $ => seq(newlines($), "]"),
   },
 });
