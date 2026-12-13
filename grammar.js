@@ -173,7 +173,6 @@ const tupleRules = (name, itemRule) => {
 const visibility = () => field("visibility", optional("pub"));
 const recModifier = () => field("modifier", optional("rec"));
 const typeParams = ($) => optional(field("type_params", $.type_parameter_list));
-const associatedName = ($) => optional(seq(token.immediate("::"), field("associated", $.identifier)));
 const attributes = ($) => repeat(seq(field("attribute", $.attribute), newlines($)));
 const afterColon = ($, name, rule) => seq(":", newlines($), field(name, rule)); // `: T`
 const afterEquals = ($, name, rule) => seq("=", newlines($), field(name, rule)); // `= e`
@@ -278,7 +277,7 @@ module.exports = grammar({
       return seq(
         visibility(), recModifier(),
         field("name", choice($.identifier, alias(choice(...CONTEXTUAL), $.identifier))),
-        associatedName($), typeParams($),
+        typeParams($),
         choice(
           gapped ? seq(type, gap($)) : type, // `x: T` (no value)
           seq(optional(type), afterEquals($, "value", expr($, gapped))),
@@ -287,7 +286,7 @@ module.exports = grammar({
     }),
     // A bodyless signature is valid only in a shape or with an attribute (resolver).
     ...gapVariants("function_declaration", ($, gapped) => seq(
-      visibility(), recModifier(), "fn", field("name", $.identifier), associatedName($), typeParams($),
+      visibility(), recModifier(), "fn", field("name", $.identifier), typeParams($),
       field("params", $.lambda_parameters), optional($._return_annotation),
       optionalBody($, gapped),
     )),
@@ -351,7 +350,10 @@ module.exports = grammar({
     ),
     ...trailingGap("associated_type"),
 
-    // --- impls: `impl List[T: Eq]: Eq { ... }`; no shape means inherent ---
+    // --- impls ---
+    // `impl Point { ... }` adds members; `impl List[T: Eq]: Eq { ... }` proves a
+    // shape. Blocks are the only way to declare associated members: there is no
+    // `fn Point::origin()` declaration (`Point::origin()` is only a use).
     implementation_declaration: $ => seq(
       visibility(), "impl", field("name", $.identifier), typeParams($),
       optional(afterColon($, "shape", $.path_or_applied)), field("body", $.implementation_body),
@@ -467,18 +469,16 @@ module.exports = grammar({
       alias(variant($, "_unmatched_lambda", gapped), $.lambda_expression),
     )),
     if_expression: $ => $._unmatched_if,
-    // In a match arm `else` after a newline could also start an `else =>` arm;
-    // prec(1) keeps it on the `if`, as everywhere else.
-    ...gapVariants("_matched_if", ($, gapped) => prec(1, seq(
+    ...gapVariants("_matched_if", ($, gapped) => seq(
       ifHead($), field("then_value", eitherVariant($, "_closed_branch")),
       elsePart($), field("else_value", variant($, "_closed_branch", gapped)),
-    ))),
+    )),
     ...gapVariants("_unmatched_if", ($, gapped) => choice(
       seq(ifHead($), field("then_value", variant($, "_branch", gapped))),
-      prec(1, seq(
+      seq(
         ifHead($), field("then_value", eitherVariant($, "_closed_branch")),
         elsePart($), field("else_value", variant($, "_open_branch", gapped)),
-      )),
+      ),
     )),
     ...gapVariants("_branch", ($, gapped) =>
       choice(variant($, "_closed_branch", gapped), variant($, "_open_branch", gapped))),
@@ -515,12 +515,13 @@ module.exports = grammar({
     )),
     _case_arms: $ => bracketed($, "{", "}", "_match_items"),
     ...newlineList("_match_items", ($, gapped) => visibleVariant($, "match_arm", gapped), comma),
-    // `else =>` is deliberate incompleteness, not `_ =>`: the totality checker
-    // names the variants it covers. A guard belongs to the whole arm.
+    // `.. =>` (the remaining variants) is deliberate incompleteness, not `_ =>`:
+    // the totality checker names the variants it covers. A guard belongs to the
+    // whole arm.
     ...gapVariants("match_arm", ($, gapped) => seq(
       choice(
         seq(field("pattern", $._pattern), optional(seq($._if_nl, field("guard", $.expression)))),
-        "else",
+        "..",
       ),
       $._arrow_nl, field("value", expr($, gapped)),
     )),

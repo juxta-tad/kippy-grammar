@@ -833,16 +833,6 @@
     "type": "binding",
     "named": true,
     "fields": {
-      "associated": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
       "modifier": {
         "multiple": false,
         "required": false,
@@ -1333,16 +1323,6 @@
           {
             "type": "->!",
             "named": false
-          }
-        ]
-      },
-      "associated": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
           }
         ]
       },
