@@ -2914,22 +2914,6 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "FIELD",
-          "name": "visibility",
-          "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "STRING",
-                "value": "pub"
-              },
-              {
-                "type": "BLANK"
-              }
-            ]
-          }
-        },
-        {
           "type": "STRING",
           "value": "impl"
         },
@@ -12890,7 +12874,7 @@
     },
     "pipe_hole": {
       "type": "STRING",
-      "value": "__"
+      "value": "$"
     },
     "wildcard": {
       "type": "STRING",
@@ -13136,10 +13120,6 @@
       {
         "type": "STRING",
         "value": "is"
-      },
-      {
-        "type": "STRING",
-        "value": "__"
       },
       {
         "type": "STRING",

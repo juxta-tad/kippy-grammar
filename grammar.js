@@ -236,7 +236,7 @@ module.exports = grammar({
   name: "kippy",
   word: $ => $.identifier,
   // Field names reserve nothing (`a.if`); the resolver rejects a reserved pun.
-  reserved: {global: () => [...RESERVED, "__", "_"], field: () => []},
+  reserved: {global: () => [...RESERVED, "_"], field: () => []},
   extras: $ => [/[ \t\f]+/, $.doc_comment, $.line_comment, $.block_comment],
   conflicts: () => [],
   supertypes: $ => [$.expression, $.type_constructor],
@@ -351,11 +351,13 @@ module.exports = grammar({
     ...trailingGap("associated_type"),
 
     // --- impls ---
+    // No `pub`: an inherent member carries its own `pub`; a shape impl is as
+    // visible as its type and shape.
     // `impl Point { ... }` adds members; `impl List[T: Eq]: Eq { ... }` proves a
     // shape. Blocks are the only way to declare associated members: there is no
     // `fn Point::origin()` declaration (`Point::origin()` is only a use).
     implementation_declaration: $ => seq(
-      visibility(), "impl", field("name", $.identifier), typeParams($),
+      "impl", field("name", $.identifier), typeParams($),
       optional(afterColon($, "shape", $.path_or_applied)), field("body", $.implementation_body),
     ),
     ...trailingGap("implementation_declaration"),
@@ -502,7 +504,7 @@ module.exports = grammar({
     ...gapVariants("_matched_lambda", ($, gapped) => lambdaRule($, variant($, "_closed_expression", gapped))),
     ...gapVariants("_unmatched_lambda", ($, gapped) => lambdaRule($, variant($, "_open_expression", gapped))),
 
-    // Postfix at pipe level: `xs |> f(__) case { ... } |> g(__)`.
+    // Postfix at pipe level: `xs |> f($) case { ... } |> g($)`.
     // Operator subjects need parens: `(a + b) case { ... }`.
     case_expression: $ => seq(
       field("subject", eitherVariant($, "_case_subject")),
@@ -854,10 +856,8 @@ module.exports = grammar({
       field("head", choice($.identifier, alias("self", $.self), alias("Self", $.self_type))),
       repeat(seq(token.immediate("::"), field("segment", $.identifier))),
     ),
-    // One-argument lambda hole, scoped to the innermost call argument whose
-    // expected type is a function: `map(users, show($.name))`.
-    // `xs |> map(__, $ * 2)`: every `|>` right side holds exactly one `__`
-    pipe_hole: () => "__",
+    // `xs |> map($, |x| x * 2)`: every `|>` right side holds exactly one `$`
+    pipe_hole: () => "$",
     wildcard: () => "_",
 
     // --- factored punctuation (mask-50): one hidden rule per `token + newlines` ---
