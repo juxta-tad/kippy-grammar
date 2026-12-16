@@ -32,6 +32,10 @@
         "named": true
       },
       {
+        "type": "inferred_update",
+        "named": true
+      },
+      {
         "type": "int_literal",
         "named": true
       },
@@ -570,6 +574,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -743,6 +751,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -991,6 +1003,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -1463,6 +1479,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -1562,6 +1582,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -1676,6 +1700,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -2047,14 +2075,39 @@
     "fields": {
       "field": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "field_name",
             "named": true
           }
         ]
+      },
+      "index": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "tuple_index",
+            "named": true
+          }
+        ]
       }
+    }
+  },
+  {
+    "type": "inferred_update",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "update_body",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2079,6 +2132,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -2302,6 +2359,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -2417,6 +2478,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -2890,6 +2955,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -3068,6 +3137,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -3166,6 +3239,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -3253,6 +3330,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -3977,6 +4058,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -4061,6 +4146,10 @@
         },
         {
           "type": "tuple_index_suffix",
+          "named": true
+        },
+        {
+          "type": "update_suffix",
           "named": true
         }
       ]
@@ -4181,6 +4270,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -4278,6 +4371,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -4745,6 +4842,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -5645,6 +5746,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -5712,6 +5817,104 @@
     "type": "unit",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "update_body",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "update_field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "update_field",
+    "named": true,
+    "fields": {
+      "op": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "&=",
+            "named": false
+          },
+          {
+            "type": "*=",
+            "named": false
+          },
+          {
+            "type": "+=",
+            "named": false
+          },
+          {
+            "type": "-=",
+            "named": false
+          },
+          {
+            "type": "/=",
+            "named": false
+          },
+          {
+            "type": "<<=",
+            "named": false
+          },
+          {
+            "type": "=",
+            "named": false
+          },
+          {
+            "type": ">>=",
+            "named": false
+          },
+          {
+            "type": "|=",
+            "named": false
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "update_path",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "update_path",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "field_name",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "update_statement",
@@ -5787,6 +5990,10 @@
           },
           {
             "type": "inferred_field",
+            "named": true
+          },
+          {
+            "type": "inferred_update",
             "named": true
           },
           {
@@ -5880,6 +6087,10 @@
             "named": true
           },
           {
+            "type": "inferred_update",
+            "named": true
+          },
+          {
             "type": "int_literal",
             "named": true
           },
@@ -5957,6 +6168,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "update_suffix",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "update_body",
+          "named": true
+        }
+      ]
     }
   },
   {
